@@ -1,0 +1,36 @@
+{
+  "titulo": "5-exercicios-de-perna",
+  "formato": "reel",
+  "visual": { "look": "academia", "enquadramento": "auto" },
+  "transicao": "corte",
+  "clipes": [
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4", "inicio": 17.7, "fim": 19.546, "zoom": [1.08, 1.16], "foco": 0.61, "focoY": 0.45 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01 (1).mp4", "inicio": 24.2, "fim": 26.97, "zoom": 1.06, "foco": 0.35, "focoY": 0.6 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59.mp4", "inicio": 1.0, "fim": 3.77, "zoom": 1.22, "foco": 0.44, "focoY": 0.62 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.58.mp4", "inicio": 28.0, "fim": 30.77, "zoom": 1.08, "foco": 0.55, "focoY": 0.55 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59 (1).mp4", "inicio": 15.6, "fim": 18.37, "zoom": 1.08, "foco": 0.42, "focoY": 0.45 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4", "inicio": 29.0, "fim": 31.77, "zoom": [1.05, 1.2], "foco": 0.63, "focoY": 0.43 }
+  ],
+  "textos": [
+    { "texto": "Treino de perna", "estilo": "rotulo", "inicio": 0, "fim": 2.6, "posicao": 0.25 },
+    { "texto": "5 exercícios pra *perna crescer*", "estilo": "titulo", "inicio": 0.05, "fim": 2.6, "animacao": "palavra" },
+    { "texto": "1 · Agachamento livre", "estilo": "legenda", "inicio": 0.3, "fim": 1.8 },
+    { "texto": "2 · Extensora", "estilo": "legenda", "inicio": 1.95, "fim": 4.55 },
+    { "texto": "3 · Afundo com anilha", "estilo": "legenda", "inicio": 4.7, "fim": 7.3 },
+    { "texto": "4 · Adutora", "estilo": "legenda", "inicio": 7.45, "fim": 10.1 },
+    { "texto": "5 · Agachamento sumô", "estilo": "legenda", "inicio": 10.25, "fim": 12.85 },
+    { "texto": "Salva e faz no próximo treino", "estilo": "cta", "inicio": 13.0, "fim": 15.69 }
+  ],
+  "audioOriginal": 0,
+  "musica": {
+    "arquivo": "musicas/pulso-de-perna.wav",
+    "bpm": 130, "fase": 0, "inicio": 0, "volume": 1,
+    "nome": "Pulso de Perna — trilha original do estúdio (phonk, 130 BPM)",
+    "credito": "Trilha original composta no estúdio, livre de direitos."
+  },
+  "musicaSugerida": "Se preferir música do app (ajuda a pegar tendência): Murder In My Mind — Kordhell, começando no drop.",
+  "capa": { "tempo": 0.55, "texto": "5 exercícios de *perna*", "posicao": "alto" },
+  "legenda": "5 exercícios que eu não pulo no dia de perna 🦵\n\n1. Agachamento livre\n2. Extensora\n3. Afundo com anilha\n4. Adutora\n5. Agachamento sumô\n\nSugestão: 3 a 4 séries de 10 a 12 repetições em cada.\nSalva pra usar no próximo treino e marca aquele amigo que sempre foge do leg day 👇",
+  "hashtags": ["treinodeperna", "legday", "academia", "hipertrofia", "gymbrasil"],
+  "dica": "Postar entre 18h e 21h; fixar um comentário com a ficha completa e responder todo comentário na primeira hora."
+}

@@ -1,0 +1,468 @@
+#!/usr/bin/env node
+// Estúdio do Brendo — site local (só abre neste PC: http://127.0.0.1:4545).
+// Escolhe vídeos, pede ideias à IA, transcreve a fala e monta o projeto no CapCut.
+// Uso: node site/servidor.mjs   (ou dê dois cliques em "Abrir estúdio.cmd")
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { RAIZ, ENTRADA, SAIDA, ANALISES, FONTES, FFMPEG, sondar, hashArquivo, tipoDe, listarArquivos, num } from '../lib/midia.mjs';
+import { pedirIdeias, ajustarIdeia, validarIdeia, acharClaude } from './ia.mjs';
+import { iniciarPonte } from './ponte.mjs';
+
+const PORTA = Number(process.env.PORTA || 4545);
+const PAGINA = path.join(RAIZ, 'site', 'pagina');
+const MUSICAS = path.join(RAIZ, 'musicas');
+const PYTHON = path.join(RAIZ, 'ferramentas', 'VectCutAPI', 'venv', 'Scripts', 'python.exe');
+const CAPCUT = path.join(process.env.LOCALAPPDATA || '', 'CapCut', 'Apps', 'CapCut.exe');
+const PROJETOS_CAPCUT = path.join(process.env.LOCALAPPDATA || '', 'CapCut', 'User Data', 'Projects', 'com.lveditor.draft');
+const MINIATURAS = path.join(ANALISES, 'miniaturas');
+const IDEIAS = path.join(ANALISES, 'ideias');
+// Pastas que o navegador pode ler (tudo dentro de BrendoMidia).
+const LEITURA = ['editaveis', 'musicas', 'publicacoes', '.analise', 'referencias'];
+
+const rel = (p) => path.relative(RAIZ, p).replaceAll('\\', '/');
+const slug = (s) => String(s || 'video').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'video';
+
+function dentro(caminho, raizes = LEITURA) {
+  const abs = path.resolve(RAIZ, String(caminho || ''));
+  const ok = raizes.some((r) => abs === path.join(RAIZ, r) || abs.startsWith(path.join(RAIZ, r) + path.sep));
+  if (!ok) throw new Erro(403, 'Caminho fora das pastas do estúdio.');
+  return abs;
+}
+class Erro extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+// ---------- mídias (com cache por tamanho+data) ----------
+const cacheInfo = new Map();
+function infoMidia(abs) {
+  const st = fs.statSync(abs);
+  const chave = `${abs}|${st.size}|${st.mtimeMs}`;
+  if (cacheInfo.has(chave)) return cacheInfo.get(chave);
+  const tipo = tipoDe(abs);
+  const item = { arquivo: rel(abs), nome: path.basename(abs), tipo, tamanho: st.size, data: st.mtime.toISOString() };
+  try {
+    const h = hashArquivo(abs);
+    item.hash = h.slice(0, 12);
+    const i = sondar(abs);
+    Object.assign(item, { duracao: +i.duracao.toFixed(2), tela: i.largura ? `${i.largura}x${i.altura}` : null, audio: i.temAudio, vertical: i.altura > i.largura });
+  } catch { item.aviso = 'não consegui ler este arquivo'; }
+  cacheInfo.set(chave, item);
+  return item;
+}
+const infoSegura = (arquivo) => {
+  try { const abs = dentro(arquivo, ['editaveis', 'musicas']); return fs.existsSync(abs) ? infoMidia(abs) : null; } catch { return null; }
+};
+function listarMidias() {
+  const reg = fs.existsSync(path.join(SAIDA, 'registro.json')) ? JSON.parse(fs.readFileSync(path.join(SAIDA, 'registro.json'), 'utf8')) : {};
+  const hashes = new Map(Object.entries(reg).map(([h, v]) => [h.slice(0, 12), v.entrega]));
+  const itens = [];
+  for (const [pasta, dir] of [['editaveis', ENTRADA], ['musicas', MUSICAS]]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const abs of listarArquivos(dir)) {
+      const tipo = tipoDe(abs);
+      if (!['video', 'foto', 'audio'].includes(tipo)) continue;
+      const item = { ...infoMidia(abs), pasta };
+      const ft = item.hash && path.join(ANALISES, item.hash, 'transcricao.json');
+      item.transcrito = !!ft && fs.existsSync(ft);
+      item.fala = item.transcrito && JSON.parse(fs.readFileSync(ft, 'utf8')).trechos.length > 0;
+      item.usado = hashes.get(item.hash) ?? null;
+      itens.push(item);
+    }
+  }
+  return itens.sort((a, b) => b.data.localeCompare(a.data));
+}
+
+function miniatura(arquivo, t) {
+  const abs = dentro(arquivo);
+  const info = infoMidia(abs);
+  const tt = Math.max(0, Math.min(Number(t) || 0, (info.duracao || 0.1) - 0.05));
+  fs.mkdirSync(MINIATURAS, { recursive: true });
+  const destino = path.join(MINIATURAS, `${info.hash}-${tt.toFixed(1)}.jpg`);
+  if (!fs.existsSync(destino)) {
+    const entrada = info.tipo === 'foto' ? ['-i', abs] : ['-ss', num(tt), '-i', abs];
+    execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...entrada, '-frames:v', '1', '-vf', 'scale=360:-2', '-q:v', '4', destino]);
+  }
+  return destino;
+}
+
+// ---------- tarefas demoradas (o navegador acompanha por /api/tarefa) ----------
+const tarefas = new Map();
+function novaTarefa(tipo, fn) {
+  const t = { id: randomUUID().slice(0, 8), tipo, estado: 'rodando', etapa: 'começando', log: [], inicio: Date.now() };
+  tarefas.set(t.id, t);
+  const etapa = (txt) => { t.etapa = txt; t.log.push(`${new Date().toLocaleTimeString('pt-BR')} ${txt}`); console.log(`[${t.id}] ${txt}`); };
+  Promise.resolve().then(() => fn(etapa, t)).then((r) => { t.resultado = r; t.estado = 'pronto'; t.etapa = 'pronto'; })
+    .catch((e) => { t.estado = 'erro'; t.erro = e.message; console.error(`[${t.id}] erro: ${e.message}`); });
+  return t;
+}
+
+function rodar(cmd, args, { cwd = RAIZ, aoLinha, tempoMax = 15 * 60e3, entrada } = {}) {
+  return new Promise((ok, falha) => {
+    const p = spawn(cmd, args, { cwd, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+    let out = '', err = '', resto = '';
+    const timer = setTimeout(() => { p.kill(); falha(new Error('Demorou demais e foi cancelado.')); }, tempoMax);
+    p.stdout.on('data', (d) => {
+      out += d;
+      if (!aoLinha) return;
+      const linhas = (resto + d).split(/\r?\n/);
+      resto = linhas.pop();
+      linhas.filter(Boolean).forEach(aoLinha);
+    });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', (e) => { clearTimeout(timer); falha(e); });
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) ok(out);
+      else falha(new Error((err.trim().split('\n').filter((l) => !/^\s*at |Traceback|File "/.test(l)).slice(-3).join(' ') || `saiu com código ${code}`).replace(/^Erro: /, '')));
+    });
+    if (entrada !== undefined) p.stdin.end(entrada);
+  });
+}
+const jsonDe = (txt) => JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+
+async function analisar(arquivo, etapa) {
+  const abs = path.resolve(RAIZ, arquivo);
+  const info = infoMidia(abs);
+  const f = path.join(ANALISES, info.hash, 'analise.json');
+  if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  etapa?.(`analisando ${info.nome}`);
+  return jsonDe(await rodar(process.execPath, ['estudio.mjs', 'analisar', abs]));
+}
+
+async function transcrever(arquivo, etapa, { forcar = false } = {}) {
+  const abs = dentro(arquivo);
+  const info = infoMidia(abs);
+  const f = path.join(ANALISES, info.hash, 'transcricao.json');
+  if (!forcar && fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!info.audio) throw new Error(`${info.nome} não tem áudio.`);
+  etapa?.(`transcrevendo ${info.nome}`);
+  await rodar(PYTHON, ['transcrever.py', abs], {
+    aoLinha: (l) => {
+      try {
+        const j = JSON.parse(l);
+        if (j.etapa === 'carregando modelo') etapa?.('preparando a transcrição (a 1ª vez baixa o modelo)');
+        if (j.etapa === 'transcrevendo') etapa?.(`transcrevendo ${info.nome} — ${Math.round((100 * j.ate) / Math.max(1, j.total))}%`);
+      } catch {}
+    },
+  });
+  return JSON.parse(fs.readFileSync(f, 'utf8'));
+}
+
+// Correções do texto: palavras do trecho alterado são redistribuídas no tempo do trecho.
+function salvarTranscricao(arquivo, trechos) {
+  const info = infoMidia(dentro(arquivo));
+  const f = path.join(ANALISES, info.hash, 'transcricao.json');
+  const atual = JSON.parse(fs.readFileSync(f, 'utf8'));
+  atual.trechos = trechos.filter((t) => String(t.texto).trim()).map((t, k) => {
+    const antigo = atual.trechos[k];
+    const texto = String(t.texto).trim();
+    const inicio = Number(t.inicio), fim = Math.max(Number(t.fim), inicio + 0.2);
+    if (antigo && antigo.texto === texto && antigo.inicio === inicio && antigo.fim === fim) return antigo;
+    const ps = texto.split(/\s+/);
+    // Mesma quantidade de palavras (corrigiu grafia/pontuação): mantém o tempo exato de cada uma.
+    if (antigo?.palavras?.length === ps.length && antigo.inicio === inicio && antigo.fim === fim) {
+      return { ...antigo, texto, editado: true, palavras: antigo.palavras.map((w, i) => ({ ...w, p: ps[i] })) };
+    }
+    const passo = (fim - inicio) / ps.length;
+    return { inicio, fim, texto, editado: true, palavras: ps.map((p, i) => ({ p, i: +(inicio + i * passo).toFixed(3), f: +(inicio + (i + 1) * passo).toFixed(3) })) };
+  });
+  atual.texto = atual.trechos.map((t) => t.texto).join(' ');
+  fs.writeFileSync(f, JSON.stringify(atual, null, 1));
+  const srt = atual.trechos.map((t, i) => `${i + 1}\n${tempoSrt(t.inicio)} --> ${tempoSrt(t.fim)}\n${t.texto}\n`).join('\n');
+  fs.writeFileSync(path.join(ANALISES, info.hash, 'legendas.srt'), srt);
+  return atual;
+}
+function tempoSrt(s) {
+  const ms = Math.round(Math.max(0, s) * 1000);
+  const p = (n, k = 2) => String(n).padStart(k, '0');
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+}
+
+// ---------- gerar: plano → música → prévia → projeto do CapCut ----------
+async function gerar(ideia, etapa) {
+  const plano = structuredClone(ideia.plano);
+  plano.titulo = slug(plano.titulo || ideia.titulo || ideia.nome);
+  for (const c of plano.clipes) c.arquivo = rel(dentro(c.arquivo, ['editaveis', 'musicas']));
+  const total = plano.clipes.reduce((s, c) => s + (tipoDe(c.arquivo) === 'foto' ? (c.duracao ?? 2.5) : ((c.fim ?? 0) - (c.inicio ?? 0)) / (c.velocidade ?? 1)), 0);
+
+  const comp = plano.musica?.compor;
+  if (comp) {
+    const estilo = ['phonk', 'trap', 'dark', 'edm'].includes(comp.estilo) ? comp.estilo : 'edm';
+    const bpm = Math.min(180, Math.max(70, Number(comp.bpm) || 128));
+    const saida = `musicas/${plano.titulo}.wav`;
+    etapa(`compondo a trilha (${estilo}, ${bpm} BPM)`);
+    const args = ['ferramentas/compor.mjs', '--estilo', estilo, '--bpm', String(bpm), '--duracao', String(Math.ceil(total + 3)), '--saida', saida, '--semente', String(comp.semente ?? 7)];
+    if (estilo === 'edm' && comp.estrutura) args.push('--estrutura', String(comp.estrutura).replace(/[^ibdq]/g, '') || 'ibddddqd');
+    await rodar(process.execPath, args);
+    plano.musica = {
+      arquivo: saida, bpm, fase: 0, inicio: 0, volume: plano.musica.volume ?? 1,
+      nome: plano.musica.nome ?? `Trilha original do estúdio (${estilo}, ${bpm} BPM)`, credito: 'Trilha original composta no estúdio, livre de direitos.',
+    };
+  } else if (plano.musica && !plano.musica.arquivo) delete plano.musica;
+
+  if (plano.legendas?.fala) {
+    for (const c of plano.clipes) {
+      const info = infoMidia(path.resolve(RAIZ, c.arquivo));
+      if (info.tipo === 'video' && info.audio) await transcrever(c.arquivo, etapa);
+    }
+  }
+
+  fs.mkdirSync(path.join(RAIZ, 'planos'), { recursive: true });
+  const arqPlano = path.join(RAIZ, 'planos', `${plano.titulo}.json`);
+  fs.writeFileSync(arqPlano, JSON.stringify(plano, null, 2));
+  etapa('montando a prévia do vídeo');
+  const r = jsonDe(await rodar(process.execPath, ['estudio.mjs', 'editar', arqPlano, '--rascunho']));
+  etapa('criando o projeto no CapCut');
+  const cc = jsonDe(await rodar(PYTHON, ['capcut.py', r.entrega]));
+  return { ...r, plano: rel(arqPlano), cortes: plano.clipes.length, textos: (plano.textos || []).length, musica: !!plano.musica?.arquivo, capcut: { nome: plano.titulo, pasta: cc.noCapCut, legendas: cc.legendas, aviso: cc.aviso }, legenda: plano.legenda, hashtags: plano.hashtags };
+}
+
+// Legendar um vídeo só: o vídeo inteiro, com o som original e a legenda da fala.
+function planoLegendar({ arquivo, posicao = 'baixo', maxPalavras = 3, look = 'natural' }) {
+  const abs = dentro(arquivo, ['editaveis']);
+  const info = infoMidia(abs);
+  return {
+    titulo: `legendado-${slug(path.basename(abs, path.extname(abs)))}`,
+    plano: {
+      titulo: `legendado-${slug(path.basename(abs, path.extname(abs)))}`, formato: 'reel', visual: { look, enquadramento: 'auto' },
+      clipes: [{ arquivo: rel(abs), inicio: 0, fim: info.duracao }], textos: [], audioOriginal: 1,
+      legendas: { fala: true, posicao, maxPalavras: Number(maxPalavras) || 3 },
+    },
+  };
+}
+
+function listarEntregas() {
+  const out = [];
+  for (const [base, rascunho] of [[SAIDA, false], [path.join(SAIDA, '.rascunhos'), true]]) {
+    if (!fs.existsSync(base)) continue;
+    for (const d of fs.readdirSync(base, { withFileTypes: true })) {
+      if (!d.isDirectory() || d.name.startsWith('.') || /^[0-9A-F]{64}$/.test(d.name)) continue;
+      const dir = path.join(base, d.name);
+      const video = fs.readdirSync(dir).find((f) => f.endsWith('.mp4'));
+      if (!video) continue;
+      const plano = fs.existsSync(path.join(dir, 'plano.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'plano.json'), 'utf8')) : {};
+      out.push({
+        nome: d.name, rascunho, video: rel(path.join(dir, video)), capa: fs.existsSync(path.join(dir, 'capa.jpg')) ? rel(path.join(dir, 'capa.jpg')) : null,
+        duracao: plano._render?.duracao, legenda: plano.legenda, hashtags: plano.hashtags, data: fs.statSync(path.join(dir, video)).mtime.toISOString(),
+        noCapCut: fs.existsSync(path.join(PROJETOS_CAPCUT, plano.titulo || d.name)),
+      });
+    }
+  }
+  return out.sort((a, b) => b.data.localeCompare(a.data));
+}
+
+// ---------- HTTP ----------
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.m4v': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.ttf': 'font/ttf', '.srt': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
+
+function servirArquivo(req, res, abs, { baixar } = {}) {
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Erro(404, 'Arquivo não encontrado.');
+  const tam = fs.statSync(abs).size;
+  const tipo = TIPOS[path.extname(abs).toLowerCase()] || 'application/octet-stream';
+  const cab = { 'Content-Type': tipo, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  if (baixar) cab['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(baixar)}`;
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) {
+    const ini = m[1] ? Number(m[1]) : Math.max(0, tam - Number(m[2]));
+    const fim = m[1] && m[2] ? Math.min(Number(m[2]), tam - 1) : tam - 1;
+    res.writeHead(206, { ...cab, 'Content-Range': `bytes ${ini}-${fim}/${tam}`, 'Content-Length': fim - ini + 1 });
+    fs.createReadStream(abs, { start: ini, end: fim }).pipe(res);
+  } else {
+    res.writeHead(200, { ...cab, 'Content-Length': tam });
+    fs.createReadStream(abs).pipe(res);
+  }
+}
+
+const json = (res, dados, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(dados)); };
+const corpo = (req) => new Promise((ok, falha) => {
+  let s = '';
+  req.setEncoding('utf8');
+  req.on('data', (d) => { s += d; if (s.length > 5e6) { req.destroy(); falha(new Erro(413, 'Pedido grande demais.')); } });
+  req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { falha(new Erro(400, 'JSON inválido.')); } });
+});
+
+function receberArquivo(req, pastaNome, nomeOriginal) {
+  const dir = pastaNome === 'musicas' ? MUSICAS : ENTRADA;
+  const ext = path.extname(nomeOriginal).toLowerCase();
+  const base = path.basename(nomeOriginal, ext).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().slice(0, 80) || 'arquivo';
+  if (tipoDe(`x${ext}`) === 'desconhecido') throw new Erro(415, `Formato ${ext || '(sem extensão)'} não aceito.`);
+  fs.mkdirSync(dir, { recursive: true });
+  let destino = path.join(dir, base + ext);
+  for (let n = 2; fs.existsSync(destino); n++) destino = path.join(dir, `${base} (${n})${ext}`);
+  const tmp = `${destino}.parcial`;
+  return new Promise((ok, falha) => {
+    const w = fs.createWriteStream(tmp);
+    req.pipe(w);
+    req.on('aborted', () => { w.destroy(); fs.rmSync(tmp, { force: true }); falha(new Erro(499, 'Envio cancelado.')); });
+    w.on('finish', () => {
+      // Mesmo arquivo já está no estúdio (mesmo conteúdo)? Reaproveita em vez de duplicar.
+      const tam = fs.statSync(tmp).size;
+      const h = hashArquivo(tmp);
+      const igual = listarArquivos(dir).find((f) => !f.endsWith('.parcial') && fs.statSync(f).size === tam && hashArquivo(f) === h);
+      if (igual) { fs.rmSync(tmp, { force: true }); return ok({ ...infoMidia(igual), repetido: true }); }
+      fs.renameSync(tmp, destino);
+      ok(infoMidia(destino));
+    });
+    w.on('error', falha);
+  });
+}
+
+const rotas = {
+  'GET /api/estado': () => ({
+    ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON),
+    pastaEditaveis: ENTRADA, pastaCapCut: PROJETOS_CAPCUT,
+  }),
+  'GET /api/midias': () => listarMidias(),
+  'GET /api/entregas': () => listarEntregas(),
+  'GET /api/tarefa': (q) => {
+    const t = tarefas.get(q.get('id'));
+    if (!t) throw new Erro(404, 'Tarefa não encontrada (o estúdio foi reiniciado?).');
+    return { ...t, segundos: Math.round((Date.now() - t.inicio) / 1000) };
+  },
+  'GET /api/transcricao': (q) => {
+    const info = infoMidia(dentro(q.get('arquivo')));
+    const f = path.join(ANALISES, info.hash, 'transcricao.json');
+    return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
+  },
+  'GET /api/ideias-salvas': () => {
+    if (!fs.existsSync(IDEIAS)) return [];
+    return fs.readdirSync(IDEIAS).filter((f) => f.endsWith('.json')).sort().reverse().slice(0, 12)
+      .map((f) => { const j = JSON.parse(fs.readFileSync(path.join(IDEIAS, f), 'utf8')); return { id: f.replace('.json', ''), data: j.data, descricao: j.pedido?.descricao, ideias: j.resposta?.ideias?.length ?? 0 }; });
+  },
+  'GET /api/ideias-salva': (q) => JSON.parse(fs.readFileSync(path.join(IDEIAS, `${String(q.get('id')).replace(/[^\w-]/g, '')}.json`), 'utf8')),
+  'POST /api/transcrever': async (_, b) => novaTarefa('transcrever', (etapa) => transcrever(b.arquivo, etapa, { forcar: !!b.forcar })),
+  'POST /api/transcricao': async (_, b) => salvarTranscricao(b.arquivo, b.trechos || []),
+  'POST /api/ideias': async (_, b) => {
+    if (!b.arquivos?.length) throw new Erro(400, 'Escolha pelo menos um vídeo ou foto.');
+    return novaTarefa('ideias', async (etapa) => {
+      const midias = [];
+      for (const a of b.arquivos) {
+        const abs = dentro(a, ['editaveis']);
+        const info = infoMidia(abs);
+        const analise = info.tipo === 'audio' ? null : await analisar(rel(abs), etapa);
+        let fala = null;
+        if (info.tipo === 'video' && info.audio && (b.detalhes?.legendasFala || b.detalhes?.usarFala)) fala = (await transcrever(rel(abs), etapa)).texto || null;
+        else if (fs.existsSync(path.join(ANALISES, info.hash, 'transcricao.json'))) fala = JSON.parse(fs.readFileSync(path.join(ANALISES, info.hash, 'transcricao.json'), 'utf8')).texto || null;
+        midias.push({ ...info, analise, fala });
+      }
+      let musicaArquivo = null;
+      if (b.musica?.arquivo) {
+        const abs = dentro(b.musica.arquivo, ['musicas', 'editaveis']);
+        etapa('medindo o ritmo da música');
+        const bt = jsonDe(await rodar(process.execPath, ['estudio.mjs', 'batidas', abs]));
+        musicaArquivo = { arquivo: rel(abs), bpm: bt.bpm, duracao: bt.duracao, primeiras: bt.primeiras.slice(0, 8) };
+      }
+      etapa(`a IA está vendo os vídeos e pensando nas ideias (${b.qualidade === 'caprichada' ? 'modo caprichado, ~2-4 min' : '~1-2 min'})`);
+      const resposta = await pedirIdeias({ midias, pedido: b, musicaArquivo }, (l) => etapa(l));
+      resposta.ideias = resposta.ideias.flatMap((ideia) => {
+        try { return [validarIdeia(ideia, infoSegura)]; } catch (e) { etapa(`ideia descartada: ${e.message}`); return []; }
+      });
+      if (!resposta.ideias.length) throw new Error('Nenhuma ideia veio com cortes válidos. Tente de novo.');
+      const id = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 4)}`;
+      fs.mkdirSync(IDEIAS, { recursive: true });
+      fs.writeFileSync(path.join(IDEIAS, `${id}.json`), JSON.stringify({ data: new Date().toISOString(), pedido: b, resposta }, null, 1));
+      return { id, ...resposta };
+    });
+  },
+  'POST /api/ajustar': async (_, b) => {
+    if (!b.ideia?.plano) throw new Erro(400, 'Ideia sem plano.');
+    return novaTarefa('ajustar', async (etapa) => {
+      etapa('a IA está refazendo a ideia com o seu pedido');
+      return validarIdeia(await ajustarIdeia({ ideia: b.ideia, pedido: String(b.pedido || ''), qualidade: b.qualidade }, (l) => etapa(l)), infoSegura);
+    });
+  },
+  'POST /api/gerar': async (_, b) => {
+    if (!b.ideia?.plano?.clipes?.length) throw new Erro(400, 'Ideia sem plano de edição.');
+    return novaTarefa('gerar', (etapa) => gerar(b.ideia, etapa));
+  },
+  'POST /api/legendar': async (_, b) => novaTarefa('gerar', (etapa) => gerar(planoLegendar(b), etapa)),
+  'POST /api/abrir-capcut': () => {
+    if (!fs.existsSync(CAPCUT)) throw new Erro(404, 'CapCut não está instalado neste PC.');
+    spawn(CAPCUT, [], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  },
+  'POST /api/abrir-pasta': async (_, b) => {
+    const abs = b.capcut ? path.join(PROJETOS_CAPCUT, slug(b.capcut)) : dentro(b.caminho);
+    if (!fs.existsSync(abs)) throw new Erro(404, 'Pasta não encontrada.');
+    spawn('explorer.exe', fs.statSync(abs).isDirectory() ? [abs] : [`/select,${abs}`], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  },
+};
+
+const servidor = http.createServer(async (req, res) => {
+  try {
+    // Só atende este PC (protege contra página de fora tentando usar o estúdio).
+    const host = String(req.headers.host || '');
+    if (!new RegExp(`^(127\\.0\\.0\\.1|localhost):${PORTA}$`).test(host)) throw new Erro(403, 'Acesso só por este computador.');
+    if (req.method !== 'GET' && req.headers.origin && !/^http:\/\/(127\.0\.0\.1|localhost):/.test(req.headers.origin)) throw new Erro(403, 'Origem não permitida.');
+    const url = new URL(req.url, `http://${host}`);
+    const q = url.searchParams;
+
+    if (req.method === 'POST' && url.pathname === '/api/enviar') {
+      const nome = q.get('nome');
+      if (!nome) throw new Erro(400, 'Falta o nome do arquivo.');
+      return json(res, await receberArquivo(req, q.get('pasta'), nome));
+    }
+    const rota = rotas[`${req.method} ${url.pathname}`];
+    if (rota) return json(res, await rota(q, req.method === 'POST' ? await corpo(req) : null));
+
+    if (url.pathname === '/arquivo') return servirArquivo(req, res, dentro(q.get('c')), { baixar: q.get('baixar') });
+    if (url.pathname === '/srt') {
+      const info = infoMidia(dentro(q.get('arquivo')));
+      return servirArquivo(req, res, path.join(ANALISES, info.hash, 'legendas.srt'), { baixar: `${path.basename(info.nome, path.extname(info.nome))}.srt` });
+    }
+    if (url.pathname === '/miniatura') return servirArquivo(req, res, miniatura(q.get('arquivo'), q.get('t')));
+    if (url.pathname.startsWith('/fontes/')) return servirArquivo(req, res, path.join(FONTES, path.basename(url.pathname)));
+    const arq = url.pathname === '/' ? 'index.html' : path.basename(url.pathname);
+    return servirArquivo(req, res, path.join(PAGINA, arq));
+  } catch (e) {
+    if (res.headersSent) return res.end();
+    json(res, { erro: e.message }, e.status || 500);
+  }
+});
+
+servidor.listen(PORTA, '127.0.0.1', () => {
+  const url = `http://127.0.0.1:${PORTA}`;
+  console.log(`Estúdio do Brendo aberto em ${url}  (feche esta janela para desligar)`);
+  if (process.argv.includes('--abrir')) spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+  iniciarPonte({ executar: executarPedido, retrato, ideiasLocais });
+});
+
+// ---------- pedidos que chegam do site online (via site/ponte.mjs) ----------
+const ROTA_DO_PEDIDO = { ideias: 'POST /api/ideias', ajustar: 'POST /api/ajustar', gerar: 'POST /api/gerar', legendar: 'POST /api/legendar', transcrever: 'POST /api/transcrever' };
+async function executarPedido(tipo, dados) {
+  if (tipo === 'transcricao') return { resultado: salvarTranscricao(dados.arquivo, dados.trechos || []) };
+  const rota = rotas[ROTA_DO_PEDIDO[tipo]];
+  if (!rota) throw new Error(`Pedido desconhecido: ${tipo}`);
+  return { tarefa: await rota(null, dados) };
+}
+// Retrato do PC para o site online: só texto (nomes, durações, legendas). Nada de vídeo ou imagem.
+function retrato() {
+  const midias = listarMidias().map(({ arquivo, nome, tipo, duracao, tela, audio, transcrito, fala, usado, pasta, data }) =>
+    ({ arquivo, nome, tipo, duracao, tela, audio, transcrito, fala, usado: !!usado, pasta, data }));
+  const transcricoes = {};
+  for (const m of listarMidias().filter((x) => x.transcrito)) {
+    try {
+      const t = JSON.parse(fs.readFileSync(path.join(ANALISES, m.hash, 'transcricao.json'), 'utf8'));
+      transcricoes[m.arquivo] = { texto: t.texto, duracao: t.duracao, trechos: t.trechos.map(({ inicio, fim, texto }) => ({ inicio, fim, texto })) };
+    } catch {}
+  }
+  const entregas = listarEntregas().map(({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut }) => ({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, capa: null }));
+  return { ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), midias, entregas, transcricoes, enviado: new Date().toISOString() };
+}
+function ideiasLocais() {
+  if (!fs.existsSync(IDEIAS)) return [];
+  return fs.readdirSync(IDEIAS).filter((f) => f.endsWith('.json')).map((f) => {
+    const j = JSON.parse(fs.readFileSync(path.join(IDEIAS, f), 'utf8'));
+    return { id: f.replace('.json', ''), data: j.data, pedido: j.pedido, resposta: j.resposta };
+  });
+}
+servidor.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.log(`O estúdio já está aberto em http://127.0.0.1:${PORTA}`);
+    if (process.argv.includes('--abrir')) spawn('cmd', ['/c', 'start', '', `http://127.0.0.1:${PORTA}`], { detached: true, stdio: 'ignore' }).unref();
+    process.exit(0);
+  }
+  throw e;
+});
+

@@ -1,0 +1,26 @@
+{
+  "_sobre": "Identidade visual do Brendo. O estúdio lê este arquivo em toda edição. Cores em #RRGGBB.",
+  "perfil": "@brendo",
+  "assinatura": false,
+  "cores": {
+    "texto": "#FFFFFF",
+    "destaque": "#D4FF3A",
+    "sombra": "#000000",
+    "caixaCta": "#D4FF3A",
+    "textoCta": "#0B0B0B"
+  },
+  "fontes": {
+    "titulo": "Anton",
+    "apoio": "Barlow Condensed ExtraBold",
+    "rotulo": "Barlow Condensed SemiBold"
+  },
+  "look": "academia",
+  "transicao": "corte",
+  "duracaoIdeal": [7, 20],
+  "musicasPorClima": {
+    "energia": ["Remember the Name — Fort Minor", "Till I Collapse — Eminem", "Power — Kanye West"],
+    "foco": ["Run Boy Run — Woodkid", "Lose Yourself — Eminem (instrumental)", "Sail — AWOLNATION"],
+    "leve": ["Sunflower — Post Malone & Swae Lee", "O Sol — Vitor Kley"],
+    "cinema": ["Intro — The xx", "Time — Hans Zimmer"]
+  }
+}

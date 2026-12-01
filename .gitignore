@@ -1,0 +1,25 @@
+# Conteúdo do Brendo — nunca vai para o Git (repositório público)
+editaveis/
+publicacoes/
+.analise/
+referencias/
+runway/
+musicas/*
+!musicas/LEIA.md
+planos/auto-*.json
+
+# Ferramentas baixadas pelo instalar.ps1
+node_modules/
+ferramentas/*
+!ferramentas/compor.mjs
+!ferramentas/fontes/
+!ferramentas/legado/
+!ferramentas/preto.png
+
+# Segredos e coisas locais
+.env*
+*.log
+__pycache__/
+.claude/settings.local.json
+site/vercel/.vercel/
+.vercel/

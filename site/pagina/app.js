@@ -1,0 +1,609 @@
+// Estúdio do Brendo — página. Funciona em dois lugares:
+// • no PC (127.0.0.1:4545): fala direto com site/servidor.mjs, com vídeos e prévias;
+// • na Vercel: manda pedidos para o PC pelo banco e mostra só texto (os vídeos não saem do PC).
+const REMOTO = !['127.0.0.1', 'localhost'].includes(location.hostname);
+document.documentElement.classList.toggle('remoto', REMOTO);
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const destaque = (s) => esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>');
+const icone = (n) => `<svg><use href="#i-${n}"/></svg>`;
+const urlArq = (c) => `/arquivo?c=${encodeURIComponent(c)}`;
+const urlMini = (c, t = 1) => `/miniatura?arquivo=${encodeURIComponent(c)}&t=${(+t || 0).toFixed(1)}`;
+const seg = (s) => `${(+s || 0).toFixed((+s || 0) < 10 ? 1 : 0).replace('.', ',')} s`;
+const relogio = (s) => { s = Math.max(0, +s || 0); const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
+
+const estado = { midias: [], escolhidas: new Set(), filtro: 'todos', ideias: [], legSel: null, transcricao: null };
+
+async function apiDireta(caminho, corpo) {
+  const r = await fetch(caminho, corpo === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || `Falhou (${r.status})`);
+  return j;
+}
+
+// ---------- modo online: as mesmas rotas, mas via pedidos que o PC executa ----------
+let estadoNuvem = null, estadoNuvemEm = 0;
+async function lerEstadoNuvem(forcar = false) {
+  if (forcar || !estadoNuvem || Date.now() - estadoNuvemEm > 4000) {
+    estadoNuvem = await apiDireta('/api/painel?acao=estado');
+    estadoNuvemEm = Date.now();
+  }
+  return estadoNuvem;
+}
+const PEDIDOS = { '/api/ideias': 'ideias', '/api/ajustar': 'ajustar', '/api/gerar': 'gerar', '/api/legendar': 'legendar', '/api/transcrever': 'transcrever', '/api/transcricao': 'transcricao' };
+function tarefaDoPedido(p, e) {
+  const espera = e.online ? 'enviado ao PC, aguardando a vez' : 'esperando o estúdio do PC ser aberto (o pedido fica guardado)';
+  return {
+    estado: p.estado === 'pendente' ? 'rodando' : p.estado, etapa: p.estado === 'pendente' ? espera : p.etapa || 'no PC',
+    log: p.log || [], segundos: Math.round((Date.now() - new Date(p.criado).getTime()) / 1000), resultado: p.resultado, erro: p.erro,
+  };
+}
+async function esperarPedido(id) {
+  for (;;) {
+    const p = await apiDireta(`/api/painel?acao=pedido&id=${id}`);
+    if (p.estado === 'pronto') return p.resultado;
+    if (p.estado === 'erro') throw new Error(p.erro || 'O PC não conseguiu fazer o pedido.');
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+}
+async function apiNuvem(caminho, corpo) {
+  const [rota, qs] = caminho.split('?');
+  const q = new URLSearchParams(qs || '');
+  if (corpo !== undefined) {
+    const tipo = PEDIDOS[rota];
+    if (!tipo) throw new Error('Isso só funciona no estúdio do PC.');
+    const { id } = await apiDireta('/api/painel', { tipo, dados: corpo });
+    return tipo === 'transcricao' ? esperarPedido(id) : { id };
+  }
+  if (rota === '/api/tarefa') return tarefaDoPedido(await apiDireta(`/api/painel?acao=pedido&id=${q.get('id')}`), await lerEstadoNuvem());
+  if (rota === '/api/ideias-salva') return apiDireta(`/api/painel?acao=ideia&id=${encodeURIComponent(q.get('id'))}`);
+  const e = await lerEstadoNuvem(rota === '/api/estado');
+  const pc = e.pc || {};
+  if (rota === '/api/estado') return { ia: pc.ia, transcricao: pc.transcricao, capcut: pc.capcut, online: e.online, vistoHa: e.vistoHa };
+  if (rota === '/api/midias') return pc.midias || [];
+  if (rota === '/api/entregas') return pc.entregas || [];
+  if (rota === '/api/transcricao') return pc.transcricoes?.[q.get('arquivo')] ?? null;
+  if (rota === '/api/ideias-salvas') return e.ideias || [];
+  throw new Error('Isso só funciona no estúdio do PC.');
+}
+const api = REMOTO ? apiNuvem : apiDireta;
+const srtDe = (trechos) => trechos.map((t, i) => {
+  const ts = (s) => { const ms = Math.round(s * 1000); const p = (n, k = 2) => String(n).padStart(k, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+  return `${i + 1}\n${ts(t.inicio)} --> ${ts(t.fim)}\n${t.texto}\n`;
+}).join('\n');
+
+let toastTimer;
+function aviso(msg, erro = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('erro', erro);
+  t.classList.add('ver');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('ver'), erro ? 6000 : 2600);
+}
+async function copiar(txt) {
+  try { await navigator.clipboard.writeText(txt); aviso('Copiado'); } catch { aviso('Não consegui copiar', true); }
+}
+
+// Acompanha uma tarefa do servidor e mostra a etapa e o que a IA está fazendo.
+function acompanhar(id, caixa) {
+  caixa.hidden = false;
+  caixa.classList.remove('erro');
+  caixa.innerHTML = `<div class="prog-topo"><span class="giro"></span><span class="etapa">Começando…</span><span class="tempo">0 s</span></div><div class="barra-ind"></div><ul class="prog-log"></ul>`;
+  return new Promise((ok, falha) => {
+    const passo = async () => {
+      let t;
+      try { t = await api(`/api/tarefa?id=${id}`); } catch (e) { return setTimeout(passo, 2000); }
+      $('.etapa', caixa).textContent = t.etapa.charAt(0).toUpperCase() + t.etapa.slice(1);
+      $('.tempo', caixa).textContent = `${t.segundos} s`;
+      const log = $('.prog-log', caixa);
+      log.innerHTML = t.log.slice(-6).map((l) => `<li>${esc(l)}</li>`).join('');
+      if (t.estado === 'pronto') { caixa.hidden = true; return ok(t.resultado); }
+      if (t.estado === 'erro') {
+        caixa.classList.add('erro');
+        caixa.innerHTML = `<div class="prog-topo">${icone('alert')}<span>${esc(t.erro)}</span></div>`;
+        return falha(new Error(t.erro));
+      }
+      setTimeout(passo, REMOTO ? 2500 : 1200);
+    };
+    passo();
+  });
+}
+
+// ---------- abas e controles ----------
+$$('.aba').forEach((b) => b.addEventListener('click', () => {
+  $$('.aba').forEach((x) => { x.classList.toggle('ativa', x === b); x.setAttribute('aria-selected', x === b); });
+  $$('.painel').forEach((p) => { p.hidden = p.id !== `aba-${b.dataset.aba}`; });
+  if (b.dataset.aba === 'entregas') carregarEntregas();
+  if (b.dataset.aba === 'legendas') desenharListaLeg();
+}));
+$$('.seg').forEach((g) => g.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  $$('button', g).forEach((x) => { x.classList.toggle('ativo', x === b); x.setAttribute('aria-checked', x === b); });
+  g.dispatchEvent(new Event('change'));
+}));
+const valorSeg = (sel) => $(`${sel} .ativo`)?.dataset.v ?? '';
+$$('.sugestoes').forEach((g) => g.addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  const alvo = $(`#${g.dataset.alvo}`);
+  alvo.value = alvo.value.trim() ? `${alvo.value.trim().replace(/\.$/, '')}. ${b.textContent}.` : `${b.textContent}.`;
+  alvo.focus();
+}));
+$('#duracao').addEventListener('input', (e) => { $('#duracao-v').textContent = `${e.target.value} s`; });
+$('#abrir-capcut').addEventListener('click', abrirCapCut);
+async function abrirCapCut() {
+  try { await api('/api/abrir-capcut', {}); aviso('Abrindo o CapCut…'); } catch (e) { aviso(e.message, true); }
+}
+async function abrirPasta(corpo) {
+  try { await api('/api/abrir-pasta', corpo); } catch (e) { aviso(e.message, true); }
+}
+
+// ---------- status ----------
+async function carregarEstado() {
+  try {
+    const s = await api('/api/estado');
+    const item = (ok, nome, falta) => `<span class="${ok ? 'ok' : 'falta'}" title="${ok ? `${nome} pronto` : falta}"><i></i>${nome}</span>`;
+    const pc = REMOTO ? item(s.online, s.online ? 'PC ligado' : 'PC desligado', s.vistoHa === null ? 'o estúdio do PC nunca se conectou' : `visto há ${Math.round(s.vistoHa / 60)} min`) : '';
+    $('#status').innerHTML = pc + item(s.ia, 'IA', 'Claude Code não encontrado') + item(s.transcricao, 'Transcrição', 'faltando o Python do VectCutAPI') + item(s.capcut, 'CapCut', 'CapCut não instalado');
+    if (REMOTO) {
+      $('#aviso-pc').hidden = false;
+      $('#aviso-pc').innerHTML = s.online
+        ? `${icone('check')}<p><b>PC ligado.</b> O que você pedir aqui é feito no estúdio do PC e o projeto aparece no CapCut de lá. Os vídeos ficam só no PC: para mandar vídeo novo, use o estúdio no computador.</p>`
+        : `${icone('alert')}<p><b>PC desligado ou estúdio fechado.</b> Você pode pedir mesmo assim: o pedido fica guardado e roda quando abrirem o "Abrir estúdio.cmd" no PC.</p>`;
+      $('#aviso-pc').classList.toggle('desligado', !s.online);
+    }
+  } catch { $('#status').innerHTML = '<span class="falta"><i></i>Estúdio desligado</span>'; }
+}
+
+// ---------- mídias ----------
+async function carregarMidias(selecionar = []) {
+  estado.midias = await api('/api/midias');
+  selecionar.forEach((a) => estado.escolhidas.add(a));
+  for (const a of [...estado.escolhidas]) if (!estado.midias.some((m) => m.arquivo === a)) estado.escolhidas.delete(a);
+  desenharMidias();
+  const sel = $('#musica-arquivo');
+  const atual = sel.value;
+  sel.innerHTML = '<option value="">Sem arquivo: a IA compõe uma trilha original</option>' +
+    estado.midias.filter((m) => m.tipo === 'audio').map((m) => `<option value="${esc(m.arquivo)}">${esc(m.nome)} · ${seg(m.duracao)}</option>`).join('');
+  sel.value = atual;
+  if (!$('#aba-legendas').hidden) desenharListaLeg();
+}
+
+function desenharMidias() {
+  const lista = estado.midias.filter((m) => m.pasta === 'editaveis' && (m.tipo === 'video' || m.tipo === 'foto'))
+    .filter((m) => estado.filtro === 'todos' || (estado.filtro === 'novos' && !m.usado) || (estado.filtro === 'fala' && m.fala));
+  const caixa = $('#midias');
+  if (!lista.length) {
+    caixa.innerHTML = `<div class="vazio" style="grid-column:1/-1">${icone('upload')}<p>${estado.filtro !== 'todos' ? 'Nada neste filtro.' : REMOTO ? 'Nenhum vídeo no PC ainda (ou o estúdio do PC nunca foi aberto).' : 'Nenhum vídeo ainda. Clique em <b>Do computador</b> ou arraste os arquivos para cá.'}</p></div>`;
+  } else {
+    caixa.innerHTML = lista.map((m) => {
+      const n = [...estado.escolhidas].indexOf(m.arquivo) + 1;
+      return `<div class="midia ${n ? 'escolhida' : ''}" data-arquivo="${esc(m.arquivo)}" role="checkbox" aria-checked="${!!n}" tabindex="0" title="${esc(m.nome)}">
+        ${REMOTO ? `<span class="sem-imagem">${icone(m.tipo === 'foto' ? 'folder' : 'film')}</span>` : `<img src="${urlMini(m.arquivo, Math.min(2, (m.duracao || 0) / 3))}" alt="" loading="lazy">`}
+        <span class="marcar">${n || ''}</span>
+        <span class="selos">${m.usado ? '<span class="selo">já usado</span>' : ''}${m.fala ? '<span class="selo selo-lima">fala</span>' : ''}${m.tipo === 'foto' ? '<span class="selo">foto</span>' : ''}</span>
+        <span class="info"><span class="dur">${m.tipo === 'foto' ? 'Foto' : seg(m.duracao)}</span><span class="nome">${esc(m.nome)}</span></span>
+        ${m.tipo === 'video' && !REMOTO ? `<button class="ver" aria-label="Assistir ${esc(m.nome)}">${icone('play')}</button>` : ''}
+      </div>`;
+    }).join('');
+  }
+  const n = estado.escolhidas.size;
+  const total = [...estado.escolhidas].reduce((s, a) => s + (estado.midias.find((m) => m.arquivo === a)?.duracao || 0), 0);
+  $('#selecao').innerHTML = n ? `<b>${n}</b> ${n > 1 ? 'arquivos escolhidos' : 'arquivo escolhido'} · ${seg(total)} de material. A ordem dos números é só referência — a IA decide a montagem.` : 'Nenhum vídeo escolhido. Clique nos vídeos para escolher.';
+}
+
+$('#midias').addEventListener('click', (e) => {
+  const card = e.target.closest('.midia');
+  if (!card) return;
+  const a = card.dataset.arquivo;
+  if (e.target.closest('.ver')) return abrirVideo(urlArq(a), estado.midias.find((m) => m.arquivo === a)?.nome);
+  estado.escolhidas.has(a) ? estado.escolhidas.delete(a) : estado.escolhidas.add(a);
+  desenharMidias();
+});
+$('#midias').addEventListener('keydown', (e) => {
+  if ((e.key === ' ' || e.key === 'Enter') && e.target.classList.contains('midia')) { e.preventDefault(); e.target.click(); }
+});
+$$('.filtros .chip').forEach((b) => b.addEventListener('click', () => {
+  $$('.filtros .chip').forEach((x) => x.classList.toggle('ativo', x === b));
+  estado.filtro = b.dataset.filtro;
+  desenharMidias();
+}));
+
+// ---------- envio de arquivos (do computador para editaveis/ ou musicas/) ----------
+function enviarArquivo(arquivo, pasta) {
+  const linha = document.createElement('div');
+  linha.className = 'envio';
+  linha.innerHTML = `<span>${esc(arquivo.name)}</span><span class="pct">0%</span><div class="barra"><i></i></div>`;
+  $('#envios').append(linha);
+  return new Promise((ok, falha) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/enviar?pasta=${pasta}&nome=${encodeURIComponent(arquivo.name)}`);
+    x.upload.onprogress = (e) => {
+      const p = Math.round((100 * e.loaded) / e.total);
+      $('.pct', linha).textContent = `${p}%`;
+      $('i', linha).style.width = `${p}%`;
+    };
+    x.onload = () => {
+      linha.remove();
+      const j = JSON.parse(x.responseText || '{}');
+      x.status === 200 ? ok(j) : falha(new Error(j.erro || 'Falhou o envio'));
+    };
+    x.onerror = () => { linha.remove(); falha(new Error('Falhou o envio')); };
+    x.send(arquivo);
+  });
+}
+async function enviarVarios(arquivos, pasta) {
+  const feitos = [];
+  for (const f of arquivos) {
+    try { feitos.push(await enviarArquivo(f, pasta)); } catch (e) { aviso(`${f.name}: ${e.message}`, true); }
+  }
+  if (feitos.length) aviso(`${feitos.length} ${feitos.length > 1 ? 'arquivos enviados' : 'arquivo enviado'}`);
+  return feitos;
+}
+$('#enviar-videos').addEventListener('change', async (e) => {
+  const feitos = await enviarVarios([...e.target.files], 'editaveis');
+  e.target.value = '';
+  await carregarMidias(feitos.filter((f) => f.tipo !== 'audio').map((f) => f.arquivo));
+});
+$('#enviar-musica').addEventListener('change', async (e) => {
+  const [feito] = await enviarVarios([...e.target.files], 'musicas');
+  e.target.value = '';
+  await carregarMidias();
+  if (feito) $('#musica-arquivo').value = feito.arquivo;
+});
+const zona = $('#soltar-videos');
+['dragenter', 'dragover'].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add('arrastando'); }));
+['dragleave', 'drop'].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop' || !zona.contains(e.relatedTarget)) zona.classList.remove('arrastando'); }));
+zona.addEventListener('drop', async (e) => {
+  const arqs = [...e.dataTransfer.files];
+  const feitos = await enviarVarios(arqs, 'editaveis');
+  await carregarMidias(feitos.filter((f) => f.tipo !== 'audio').map((f) => f.arquivo));
+});
+
+// ---------- ideias ----------
+$('#gerar-ideias').addEventListener('click', async () => {
+  if (!estado.escolhidas.size) return aviso('Escolha pelo menos um vídeo', true);
+  const botao = $('#gerar-ideias');
+  botao.disabled = true;
+  const pedido = {
+    arquivos: [...estado.escolhidas],
+    descricao: $('#descricao').value,
+    musica: { descricao: $('#musica-desc').value, arquivo: $('#musica-arquivo').value || null },
+    detalhes: {
+      duracao: +$('#duracao').value, formato: valorSeg('.seg-formato'), clima: valorSeg('.seg-clima'),
+      legendasFala: $('#legendas-fala').checked, textosNaTela: $('#textos-tela').checked,
+    },
+    qualidade: valorSeg('.seg-ia'),
+    extra: $('#extra').value,
+  };
+  try {
+    const { id } = await api('/api/ideias', pedido);
+    const r = await acompanhar(id, $('#prog-ideias'));
+    mostrarIdeias(r);
+    carregarIdeiasAntigas();
+    carregarMidias();
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+});
+
+function mostrarIdeias(r) {
+  estado.ideias = r.ideias || [];
+  $('#bloco-ideias').hidden = false;
+  const op = $('#opiniao-geral');
+  op.hidden = !r.sobreOsVideos;
+  op.innerHTML = `${icone('sparkles')}<p><b>Sobre seus vídeos:</b> ${esc(r.sobreOsVideos)}</p>`;
+  $('#ideias').innerHTML = '';
+  estado.ideias.forEach((ideia, i) => $('#ideias').append(cartaoIdeia(ideia, i)));
+  $('#bloco-ideias').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function capaDe(ideia) {
+  if (REMOTO) return null;
+  const c = ideia.capa?.arquivo ? ideia.capa : null;
+  if (c && estado.midias.some((m) => m.arquivo === c.arquivo)) return urlMini(c.arquivo, c.tempo);
+  const cl = ideia.plano.clipes[0];
+  return urlMini(cl.arquivo, ((cl.inicio ?? 0) + (cl.fim ?? 0)) / 2);
+}
+
+function linhaDoTempo(plano) {
+  const durs = plano.clipes.map((c) => (c.fim !== undefined ? (c.fim - (c.inicio ?? 0)) / (c.velocidade || 1) : c.duracao || 2.5));
+  const total = durs.reduce((s, d) => s + d, 0) || 1;
+  const blocos = plano.clipes.map((c, i) => {
+    const meio = c.fim !== undefined ? ((c.inicio ?? 0) + c.fim) / 2 : 0;
+    const extras = [c.velocidade && c.velocidade !== 1 ? `${c.velocidade}x` : '', c.entrada || ''].filter(Boolean).join(' · ');
+    return `<div style="flex:${durs[i].toFixed(3)};${REMOTO ? '' : `background-image:url('${urlMini(c.arquivo, meio)}')`}" title="${esc(`${i + 1}. ${seg(durs[i])}${extras ? ` · ${extras}` : ''}`)}"><span>${i + 1}</span></div>`;
+  }).join('');
+  return { html: `<div class="linha-tempo">${blocos}</div><div class="regua"><span>0 s</span><span>${plano.clipes.length} cortes</span><span>${seg(total)}</span></div>`, total };
+}
+
+function cartaoIdeia(ideia, i) {
+  const el = document.createElement('article');
+  el.className = 'ideia';
+  const op = ideia.opiniao || {};
+  const nota = Math.max(0, Math.min(10, +op.nota || 0));
+  const lt = linhaDoTempo(ideia.plano);
+  const comp = ideia.plano.musica?.compor;
+  const arqMus = ideia.plano.musica?.arquivo;
+  const seloMus = comp ? `Trilha original · ${esc(comp.estilo || 'edm')} ${esc(comp.bpm || '')} BPM` : arqMus ? `Sua música · ${esc(arqMus.split('/').pop())}` : 'Sem música no vídeo';
+  const legenda = [ideia.legenda || ideia.plano.legenda || '', (ideia.hashtags || ideia.plano.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');
+  el.innerHTML = `
+    <div class="ideia-cabeca">
+      <div class="celular">${capaDe(ideia) ? `<img src="${capaDe(ideia)}" alt="Capa sugerida">` : ''}<div class="capa-texto">${destaque(ideia.capa?.texto || ideia.plano.capa?.texto || '')}</div><span class="dur">${seg(lt.total)}</span></div>
+      <div>
+        <h3>${esc(ideia.nome || ideia.plano.titulo)}</h3>
+        <p class="conceito">${esc(ideia.conceito)}</p>
+        ${ideia.gancho ? `<p class="gancho"><b>Gancho:</b> ${esc(ideia.gancho)}</p>` : ''}
+      </div>
+    </div>
+    <div>
+      <p class="subtitulo">Minha opinião</p>
+      <div class="nota"><span class="nota-num">${nota.toFixed(1).replace('.0', '').replace('.', ',')}<small>/10</small></span><span class="nota-barra"><i style="width:${nota * 10}%"></i></span></div>
+      ${ideia.porQueFunciona ? `<p class="dica" style="margin-top:8px">${esc(ideia.porQueFunciona)}</p>` : ''}
+      <div class="prosecontra">
+        <ul class="pros">${(op.pontosFortes || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+        <ul class="contras">${(op.riscos || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+      </div>
+    </div>
+    <div><p class="subtitulo">Como vai ficar</p>${lt.html}</div>
+    ${ideia.roteiro?.length ? `<div><p class="subtitulo">Roteiro</p><ol class="roteiro">${ideia.roteiro.map((r) => `<li><span class="t">${seg(r.de).replace(' s', '')}–${seg(r.ate)}</span><span>${esc(r.cena)}${r.texto ? `<br><span class="txt">${esc(String(r.texto).replace(/\*/g, ''))}</span>` : ''}</span></li>`).join('')}</ol></div>` : ''}
+    <div class="musica-box">
+      <div class="selo-musica">${icone('music')}${seloMus}</div>
+      <p>${esc(ideia.musica?.descricao || '')}</p>
+      ${ideia.musica?.sugestoesApp?.length ? `<span class="subtitulo">Ou no app do Instagram</span><ul>${ideia.musica.sugestoesApp.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+    </div>
+    <div><p class="subtitulo">Legenda do post</p><div class="legenda-post">${esc(ideia.legenda || ideia.plano.legenda || '')}${(ideia.hashtags || ideia.plano.hashtags)?.length ? `<span class="tags">${esc((ideia.hashtags || ideia.plano.hashtags).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' '))}</span>` : ''}<button class="btn btn-fantasma btn-p copiar" data-acao="copiar">${icone('copy')}</button></div></div>
+    ${ideia.avisos?.length ? `<p class="avisos">${icone('alert')} ${esc(ideia.avisos.join(' · '))}</p>` : ''}
+    <div class="ideia-acoes">
+      <button class="btn btn-primario" data-acao="montar">${icone('scissors')}Montar no CapCut</button>
+      <button class="btn btn-fantasma" data-acao="mudar">${icone('edit')}Pedir mudança</button>
+    </div>
+    <div class="mudanca" hidden><input type="text" placeholder="Ex.: mais rápido no começo, trocar a música por phonk, tirar a câmera lenta"><button class="btn btn-claro btn-p" data-acao="enviar-mudanca">${icone('send')}Refazer</button></div>
+    <div class="progresso" hidden></div>
+    <div class="area-resultado"></div>`;
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-acao]');
+    if (!b) return;
+    const acao = b.dataset.acao;
+    if (acao === 'copiar') return copiar(legenda);
+    if (acao === 'mudar') { const m = $('.mudanca', el); m.hidden = !m.hidden; if (!m.hidden) $('input', m).focus(); return; }
+    if (acao === 'montar') return montar(el, ideia, b);
+    if (acao === 'enviar-mudanca') return pedirMudanca(el, i, b);
+  });
+  $('.mudanca input', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-acao=enviar-mudanca]', el).click(); });
+  return el;
+}
+
+async function montar(el, ideia, botao) {
+  botao.disabled = true;
+  try {
+    const { id } = await api('/api/gerar', { ideia });
+    const r = await acompanhar(id, $('.progresso', el));
+    $('.area-resultado', el).innerHTML = '';
+    $('.area-resultado', el).append(cartaoResultado(r));
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+}
+
+async function pedirMudanca(el, i, botao) {
+  const pedido = $('.mudanca input', el).value.trim();
+  if (!pedido) return aviso('Escreva o que quer mudar', true);
+  botao.disabled = true;
+  try {
+    const { id } = await api('/api/ajustar', { ideia: estado.ideias[i], pedido, qualidade: valorSeg('.seg-ia') });
+    const nova = await acompanhar(id, $('.progresso', el));
+    estado.ideias[i] = nova;
+    const novo = cartaoIdeia(nova, i);
+    el.replaceWith(novo);
+    aviso('Ideia refeita');
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+}
+
+function cartaoResultado(r) {
+  const d = document.createElement('div');
+  d.className = 'resultado';
+  const avisos = r.conferencia?.avisos || [];
+  d.innerHTML = `
+    ${REMOTO ? '' : `<div class="celular"><video src="${urlArq(r.video)}&v=${Date.now()}" controls playsinline preload="metadata" poster="${r.capa ? urlArq(r.capa) : ''}"></video></div>`}
+    <div>
+      <p class="ok">${icone('check')}Pronto no CapCut</p>
+      <p>Abra o CapCut: o projeto <b>${esc(r.capcut?.nome)}</b> está na lista de projetos, já montado (${[`${r.cortes || 1} ${(r.cortes || 1) > 1 ? 'cortes' : 'corte'}`, r.textos ? `${r.textos} textos` : '', r.capcut?.legendas ? `${r.capcut.legendas} legendas` : '', r.musica ? 'música' : ''].filter(Boolean).join(', ')}). ${REMOTO ? 'A prévia ficou na pasta do PC' : 'Ao lado está a prévia em qualidade de rascunho'}, com ${seg(r.duracao)}${r.bpm ? ` e ${Math.round(r.bpm)} BPM` : ''}.</p>
+      ${r.capcut?.aviso ? `<p class="avisos">${esc(r.capcut.aviso)}</p>` : ''}
+      ${avisos.length ? `<p class="avisos">${icone('alert')} ${esc(avisos.join(' · '))}</p>` : ''}
+      <div class="acoes-linha so-local">
+        <button class="btn btn-primario btn-p" data-r="capcut">${icone('scissors')}Abrir CapCut</button>
+        <button class="btn btn-fantasma btn-p" data-r="pasta">${icone('folder')}Pasta do projeto</button>
+        <button class="btn btn-fantasma btn-p" data-r="previa">${icone('film')}Arquivos da prévia</button>
+      </div>
+    </div>`;
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b) return;
+    if (b.dataset.r === 'capcut') abrirCapCut();
+    if (b.dataset.r === 'pasta') abrirPasta({ capcut: r.capcut?.nome });
+    if (b.dataset.r === 'previa') abrirPasta({ caminho: r.video });
+  });
+  return d;
+}
+
+async function carregarIdeiasAntigas() {
+  try {
+    const lista = await api('/api/ideias-salvas');
+    $('#ideias-antigas').innerHTML = '<option value="">Ideias anteriores…</option>' + lista.map((x) => {
+      const dt = new Date(x.data).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      return `<option value="${esc(x.id)}">${dt} · ${esc((x.descricao || 'sem descrição').slice(0, 50))}</option>`;
+    }).join('');
+    if (lista.length) $('#bloco-ideias').hidden = false;
+  } catch {}
+}
+$('#ideias-antigas').addEventListener('change', async (e) => {
+  if (!e.target.value) return;
+  try {
+    const j = await api(`/api/ideias-salva?id=${encodeURIComponent(e.target.value)}`);
+    mostrarIdeias(j.resposta);
+  } catch (err) { aviso(err.message, true); }
+});
+
+// ---------- vídeo em tela cheia ----------
+function abrirModal(html) {
+  $('#modal-corpo').innerHTML = html;
+  $('#modal').showModal();
+}
+function abrirVideo(src, titulo = '') {
+  abrirModal(`<video src="${src}" controls autoplay playsinline aria-label="${esc(titulo)}"></video>`);
+}
+$('#modal-fechar').addEventListener('click', () => $('#modal').close());
+$('#modal').addEventListener('close', () => { $('#modal-corpo').innerHTML = ''; });
+$('#modal').addEventListener('click', (e) => { if (e.target === $('#modal')) $('#modal').close(); });
+
+// ---------- legendas / transcrição ----------
+function desenharListaLeg() {
+  const lista = estado.midias.filter((m) => (m.tipo === 'video' && m.pasta === 'editaveis') || m.tipo === 'audio');
+  $('#lista-leg').innerHTML = lista.length ? lista.map((m) => `
+    <button class="item-leg ${estado.legSel === m.arquivo ? 'escolhida' : ''}" data-arquivo="${esc(m.arquivo)}">
+      ${m.tipo === 'video' && !REMOTO ? `<img class="mini" src="${urlMini(m.arquivo, 1)}" alt="" loading="lazy">` : `<span class="mini">${icone(m.tipo === 'video' ? 'film' : 'music')}</span>`}
+      <span><span class="t1">${esc(m.nome)}</span><span class="t2">${m.tipo === 'audio' ? 'Áudio' : 'Vídeo'} · ${seg(m.duracao)}${m.audio === false ? ' · sem som' : ''}</span></span>
+      ${m.transcrito ? '<span class="selo selo-lima">transcrito</span>' : ''}
+    </button>`).join('') : `<div class="vazio">${icone('upload')}<p>Nenhum vídeo ou áudio ainda.</p></div>`;
+}
+$('#lista-leg').addEventListener('click', (e) => {
+  const b = e.target.closest('.item-leg');
+  if (b) escolherLeg(b.dataset.arquivo);
+});
+$('#enviar-leg').addEventListener('change', async (e) => {
+  const arqs = [...e.target.files];
+  e.target.value = '';
+  const [f] = await enviarVarios(arqs, arqs[0]?.type.startsWith('audio') ? 'musicas' : 'editaveis');
+  await carregarMidias();
+  if (f) escolherLeg(f.arquivo);
+});
+
+async function escolherLeg(arquivo) {
+  const m = estado.midias.find((x) => x.arquivo === arquivo);
+  if (!m) return;
+  estado.legSel = arquivo;
+  desenharListaLeg();
+  $('#leg-vazio').hidden = true;
+  $('#leg-conteudo').hidden = false;
+  $('#prog-leg').hidden = true;
+  $('#res-legendar').innerHTML = '';
+  $('#prog-legendar').hidden = true;
+  $('#leg-midia').innerHTML = `${REMOTO ? '' : m.tipo === 'video' ? `<video id="leg-player" src="${urlArq(m.arquivo)}" controls playsinline preload="metadata"></video>` : `<audio id="leg-player" src="${urlArq(m.arquivo)}" controls preload="metadata"></audio>`}
+    <div class="meta"><h3>${esc(m.nome)}</h3><p>${m.tipo === 'audio' ? 'Áudio' : 'Vídeo'} · ${seg(m.duracao)}${m.tela ? ` · ${m.tela}` : ''}</p>${m.audio === false ? `<p class="avisos" style="margin-top:8px">${icone('alert')} Este vídeo não tem som — não há fala para transcrever.</p>` : ''}</div>`;
+  $('#transcrever').hidden = m.transcrito;
+  $('#transcrever').disabled = m.audio === false;
+  $('#retranscrever').hidden = !m.transcrito;
+  $('#cartao-legendar').hidden = m.tipo !== 'video';
+  estado.transcricao = null;
+  $('#transcricao').hidden = true;
+  if (m.transcrito) mostrarTranscricao(await api(`/api/transcricao?arquivo=${encodeURIComponent(arquivo)}`));
+}
+
+async function transcrever(forcar) {
+  const arquivo = estado.legSel;
+  $('#transcrever').disabled = $('#retranscrever').disabled = true;
+  try {
+    const { id } = await api('/api/transcrever', { arquivo, forcar });
+    const t = await acompanhar(id, $('#prog-leg'));
+    if (estado.legSel !== arquivo) return;
+    mostrarTranscricao(t);
+    $('#transcrever').hidden = true;
+    $('#retranscrever').hidden = false;
+    carregarMidias();
+  } catch (e) { aviso(e.message, true); } finally { $('#transcrever').disabled = $('#retranscrever').disabled = false; }
+}
+$('#transcrever').addEventListener('click', () => transcrever(false));
+$('#retranscrever').addEventListener('click', () => transcrever(true));
+
+function mostrarTranscricao(t) {
+  estado.transcricao = t;
+  $('#transcricao').hidden = false;
+  $('#baixar-srt').href = REMOTO ? URL.createObjectURL(new Blob([srtDe(t?.trechos || [])], { type: 'text/plain' })) : `/srt?arquivo=${encodeURIComponent(estado.legSel)}`;
+  $('#baixar-srt').download = `${(estado.legSel || 'legendas').split('/').pop().replace(/.[^.]+$/, '')}.srt`;
+  $('#salvar-trechos').disabled = true;
+  const caixa = $('#trechos');
+  if (!t?.trechos?.length) {
+    caixa.innerHTML = `<p class="dica">Não encontrei fala neste arquivo (só música ou barulho de academia).</p>`;
+    $('#cartao-legendar').hidden = true;
+    return;
+  }
+  $('#cartao-legendar').hidden = estado.midias.find((m) => m.arquivo === estado.legSel)?.tipo !== 'video';
+  caixa.innerHTML = t.trechos.map((x, i) => `<div class="trecho"><button data-i="${i}" title="Ouvir este trecho">${relogio(x.inicio)}</button><input type="text" data-i="${i}" value="${esc(x.texto)}" aria-label="Texto do trecho ${i + 1}"></div>`).join('');
+}
+$('#trechos').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-i]');
+  const p = $('#leg-player');
+  if (!b || !p) return;
+  p.currentTime = estado.transcricao.trechos[b.dataset.i].inicio;
+  p.play();
+});
+$('#trechos').addEventListener('input', (e) => {
+  const inp = e.target.closest('input[data-i]');
+  if (!inp) return;
+  inp.classList.toggle('mudou', inp.value !== estado.transcricao.trechos[inp.dataset.i].texto);
+  $('#salvar-trechos').disabled = !$$('#trechos input.mudou').length;
+});
+async function salvarTrechos() {
+  const trechos = estado.transcricao.trechos.map((t, i) => ({ inicio: t.inicio, fim: t.fim, texto: $(`#trechos input[data-i="${i}"]`).value }));
+  const t = await api('/api/transcricao', { arquivo: estado.legSel, trechos });
+  mostrarTranscricao(t);
+}
+$('#salvar-trechos').addEventListener('click', async () => {
+  try { await salvarTrechos(); aviso('Correções salvas'); } catch (e) { aviso(e.message, true); }
+});
+$('#copiar-texto').addEventListener('click', () => copiar(estado.transcricao?.trechos?.map((t) => t.texto).join('\n') || ''));
+
+function previaLegenda() {
+  const n = +valorSeg('.seg-pal') || 3;
+  const palavras = ['BORA', 'FAZER', 'AGACHAMENTO', 'SEM', 'DESCULPA'].slice(0, n);
+  $('.previa-legenda').innerHTML = palavras.map((p, i) => (i === palavras.length - 1 ? `<b>${p}</b>` : `<span>${p}</span>`)).join(' ');
+}
+$('.seg-pal').addEventListener('change', previaLegenda);
+previaLegenda();
+
+$('#legendar').addEventListener('click', async () => {
+  const botao = $('#legendar');
+  botao.disabled = true;
+  try {
+    if ($$('#trechos input.mudou').length) await salvarTrechos();
+    const { id } = await api('/api/legendar', { arquivo: estado.legSel, posicao: valorSeg('.seg-pos'), maxPalavras: +valorSeg('.seg-pal') || 3 });
+    const r = await acompanhar(id, $('#prog-legendar'));
+    $('#res-legendar').innerHTML = '';
+    $('#res-legendar').append(cartaoResultado(r));
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+});
+
+// ---------- entregas ----------
+async function carregarEntregas() {
+  const lista = await api('/api/entregas');
+  $('#entregas').innerHTML = lista.length ? lista.map((x, i) => `
+    <button class="entrega" data-i="${i}">
+      <div class="capa" style="${x.capa && !REMOTO ? `background-image:url('${urlArq(x.capa)}')` : ''}">${REMOTO ? `<span class="capa-nome">${esc(x.nome.replace(/-/g, ' '))}</span>` : ''}<span class="selos">${x.rascunho ? '<span class="selo">prévia</span>' : '<span class="selo selo-lima">final</span>'}${x.noCapCut ? '<span class="selo">no CapCut</span>' : ''}</span></div>
+      <div class="rodape"><b>${esc(x.nome)}</b><span>${x.duracao ? seg(x.duracao) + ' · ' : ''}${new Date(x.data).toLocaleDateString('pt-BR')}</span></div>
+    </button>`).join('') : `<div class="vazio" style="grid-column:1/-1">${icone('film')}<p>Nenhuma entrega ainda.</p></div>`;
+  $('#entregas').onclick = (e) => {
+    const b = e.target.closest('.entrega');
+    if (!b) return;
+    const x = lista[b.dataset.i];
+    const leg = [x.legenda || '', (x.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');
+    abrirModal(`<div class="modal-entrega">${REMOTO ? '' : `<video src="${urlArq(x.video)}" controls autoplay playsinline></video>`}
+      <div><h3>${esc(x.nome)}</h3>${REMOTO ? `<p class="dica">${x.duracao ? seg(x.duracao) + ' · ' : ''}o vídeo está no PC${x.noCapCut ? ' e no CapCut' : ''}.</p>` : ''}${leg ? `<p class="subtitulo">Legenda do post</p><div class="legenda-post">${esc(leg)}</div>` : ''}
+      <div class="acoes-linha" style="margin-top:12px">
+        ${leg ? `<button class="btn btn-primario btn-p" id="m-copiar">${icone('copy')}Copiar legenda</button>` : ''}
+        ${REMOTO ? '' : `<button class="btn btn-fantasma btn-p" id="m-pasta">${icone('folder')}Abrir pasta</button>`}
+        ${x.noCapCut && !REMOTO ? `<button class="btn btn-fantasma btn-p" id="m-capcut">${icone('scissors')}Abrir CapCut</button>` : ''}
+      </div></div></div>`);
+    $('#m-copiar')?.addEventListener('click', () => copiar(leg));
+    $('#m-pasta')?.addEventListener('click', () => abrirPasta({ caminho: x.video }));
+    $('#m-capcut')?.addEventListener('click', abrirCapCut);
+  };
+}
+
+// ---------- início ----------
+carregarEstado();
+carregarMidias().catch((e) => aviso(e.message, true));
+if (REMOTO) {
+  // Online: atualiza o "PC ligado" e a lista de vídeos de tempos em tempos.
+  setInterval(() => { carregarEstado(); carregarMidias().catch(() => {}); }, 20000);
+}
+carregarIdeiasAntigas();

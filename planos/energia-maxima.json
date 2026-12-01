@@ -1,0 +1,294 @@
+{
+  "titulo": "energia-maxima",
+  "formato": "reel",
+  "visual": {
+    "look": "academia",
+    "enquadramento": "auto",
+    "pulso": false
+  },
+  "transicao": "corte",
+  "clipes": [
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4",
+      "inicio": 17.7,
+      "fim": 18.825,
+      "velocidade": 0.6,
+      "suave": true,
+      "zoom": [
+        1.1,
+        1.22
+      ],
+      "foco": 0.61,
+      "focoY": 0.45
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4",
+      "inicio": 4.4,
+      "fim": 4.86875,
+      "zoom": 1.5,
+      "foco": 0.62,
+      "focoY": 0.3,
+      "entrada": "zoom"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01 (1).mp4",
+      "inicio": 22,
+      "fim": 22.46875,
+      "zoom": 1.45,
+      "foco": 0.75,
+      "focoY": 0.22,
+      "entrada": "zoom"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59 (1).mp4",
+      "inicio": 16.9,
+      "fim": 17.36875,
+      "zoom": 1.35,
+      "foco": 0.42,
+      "focoY": 0.3,
+      "entrada": "zoom"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4",
+      "inicio": 4,
+      "fim": 4.46875,
+      "zoom": 1.2,
+      "foco": 0.6,
+      "focoY": 0.4,
+      "entrada": "zoom"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4",
+      "inicio": 20.4,
+      "fim": 22.275,
+      "zoom": 1.12,
+      "foco": 0.61,
+      "focoY": 0.45,
+      "entrada": "flash-zoom",
+      "pulso": 0.07
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01 (1).mp4",
+      "inicio": 24.2,
+      "fim": 25.1375,
+      "zoom": 1.1,
+      "foco": 0.35,
+      "focoY": 0.6,
+      "pulso": 0.06
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59.mp4",
+      "inicio": 1.2,
+      "fim": 2.1375,
+      "zoom": 1.25,
+      "foco": 0.44,
+      "focoY": 0.62,
+      "pulso": 0.06,
+      "entrada": "tremor"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.58.mp4",
+      "inicio": 28,
+      "fim": 28.9375,
+      "zoom": 1.1,
+      "foco": 0.55,
+      "focoY": 0.55,
+      "pulso": 0.06
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59 (1).mp4",
+      "inicio": 15.6,
+      "fim": 16.5375,
+      "zoom": 1.1,
+      "foco": 0.42,
+      "focoY": 0.45,
+      "pulso": 0.06,
+      "entrada": "tremor"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4",
+      "inicio": 29,
+      "fim": 30.875,
+      "zoom": [
+        1.05,
+        1.15
+      ],
+      "foco": 0.63,
+      "focoY": 0.43,
+      "pulso": 0.07
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4",
+      "inicio": 20.6,
+      "fim": 21.5375,
+      "velocidade": 0.5,
+      "suave": true,
+      "zoom": [
+        1.15,
+        1.3
+      ],
+      "foco": 0.61,
+      "focoY": 0.45,
+      "look": "pb"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59.mp4",
+      "inicio": 3.3,
+      "fim": 3.76875,
+      "zoom": 1.3,
+      "foco": 0.44,
+      "focoY": 0.62,
+      "entrada": "flash-zoom"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59 (1).mp4",
+      "inicio": 17.4,
+      "fim": 17.86875,
+      "zoom": 1.2,
+      "foco": 0.42,
+      "focoY": 0.4,
+      "entrada": "zoom"
+    },
+    {
+      "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4",
+      "inicio": 30,
+      "fim": 30.9375,
+      "zoom": [
+        1.1,
+        1.3
+      ],
+      "foco": 0.63,
+      "focoY": 0.43,
+      "entrada": "zoom",
+      "pulso": 0.07
+    }
+  ],
+  "textos": [
+    {
+      "texto": "Dia de *perna*",
+      "estilo": "titulo",
+      "inicio": 0.05,
+      "fim": 1.85,
+      "animacao": "palavra"
+    },
+    {
+      "texto": "3",
+      "estilo": "titulo",
+      "inicio": 1.875,
+      "fim": 2.34,
+      "posicao": "centro",
+      "tamanho": 380,
+      "animacao": "batida"
+    },
+    {
+      "texto": "2",
+      "estilo": "titulo",
+      "inicio": 2.344,
+      "fim": 2.81,
+      "posicao": "centro",
+      "tamanho": 380,
+      "animacao": "batida"
+    },
+    {
+      "texto": "1",
+      "estilo": "titulo",
+      "inicio": 2.8125,
+      "fim": 3.28,
+      "posicao": "centro",
+      "tamanho": 380,
+      "animacao": "batida"
+    },
+    {
+      "texto": "*Vai!*",
+      "estilo": "titulo",
+      "inicio": 3.281,
+      "fim": 3.75,
+      "posicao": "centro",
+      "tamanho": 300,
+      "animacao": "batida"
+    },
+    {
+      "texto": "Agachamento",
+      "estilo": "titulo",
+      "inicio": 3.8,
+      "fim": 5.6,
+      "tamanho": 140,
+      "animacao": "batida"
+    },
+    {
+      "texto": "Extensora",
+      "estilo": "titulo",
+      "inicio": 5.65,
+      "fim": 6.56,
+      "tamanho": 150,
+      "animacao": "batida"
+    },
+    {
+      "texto": "Afundo",
+      "estilo": "titulo",
+      "inicio": 6.6,
+      "fim": 7.48,
+      "animacao": "batida"
+    },
+    {
+      "texto": "Adutora",
+      "estilo": "titulo",
+      "inicio": 7.52,
+      "fim": 8.42,
+      "animacao": "batida"
+    },
+    {
+      "texto": "Sumô",
+      "estilo": "titulo",
+      "inicio": 8.45,
+      "fim": 9.35,
+      "animacao": "batida"
+    },
+    {
+      "texto": "*Carga* na barra",
+      "estilo": "titulo",
+      "inicio": 9.4,
+      "fim": 11.22,
+      "tamanho": 150,
+      "animacao": "batida"
+    },
+    {
+      "texto": "Sem *desculpa*",
+      "estilo": "titulo",
+      "inicio": 11.3,
+      "fim": 13.1,
+      "animacao": "palavra"
+    },
+    {
+      "texto": "Salva e bora treinar",
+      "estilo": "cta",
+      "inicio": 13.15,
+      "fim": 15
+    }
+  ],
+  "audioOriginal": 0,
+  "musica": {
+    "arquivo": "musicas/energia-maxima.wav",
+    "bpm": 128,
+    "fase": 0,
+    "inicio": 0,
+    "volume": 1,
+    "nome": "Energia Máxima — trilha eletrônica original do estúdio (128 BPM)",
+    "credito": "Trilha original composta no estúdio, livre de direitos."
+  },
+  "musicaSugerida": "Se quiser música do app: Animals — Martin Garrix (também 128 BPM; comece 1 compasso antes do drop para os cortes baterem).",
+  "capa": {
+    "tempo": 4.6,
+    "texto": "Dia de *perna*",
+    "posicao": "alto"
+  },
+  "legenda": "3, 2, 1... DIA DE PERNA 🔥⚡\n\nAgachamento, extensora, afundo, adutora e sumô — sem desculpa, sem pular.\nQual exercício você mais sofre? 👇\nSalva pra fazer no próximo treino!",
+  "hashtags": [
+    "treinodeperna",
+    "legday",
+    "academia",
+    "gymmotivation",
+    "foconotreino"
+  ],
+  "dica": "Postar entre 18h e 21h; responder os comentários na primeira hora."
+}

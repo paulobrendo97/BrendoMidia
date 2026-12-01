@@ -1,0 +1,29 @@
+{
+  "titulo": "treino-de-perna",
+  "formato": "reel",
+  "visual": { "look": "academia", "enquadramento": "auto" },
+  "transicao": "corte",
+  "clipes": [
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4", "inicio": 20.4, "fim": 23.0, "zoom": [1.1, 1.18], "foco": 0.61, "focoY": 0.4 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01 (1).mp4", "inicio": 25.0, "fim": 28.0, "zoom": 1.05, "foco": 0.3 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59.mp4", "inicio": 1.0, "fim": 4.4, "zoom": 1.12, "foco": 0.44, "focoY": 0.63 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.58.mp4", "inicio": 30.0, "fim": 33.0, "zoom": 1.06, "foco": 0.55 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59 (1).mp4", "inicio": 16.5, "fim": 19.5, "zoom": 1.08, "foco": 0.4 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4", "inicio": 29.5, "fim": 33.0, "zoom": [1.05, 1.2], "foco": 0.63, "focoY": 0.43 }
+  ],
+  "textos": [
+    { "texto": "Treino de perna", "estilo": "rotulo", "inicio": 0, "fim": 2.5, "posicao": 0.25 },
+    { "texto": "Ninguém *pula* esse dia", "estilo": "titulo", "inicio": 0.05, "fim": 2.5, "animacao": "palavra" },
+    { "texto": "Extensora", "estilo": "legenda", "inicio": 2.75, "fim": 5.5 },
+    { "texto": "Afundo com anilha", "estilo": "legenda", "inicio": 5.75, "fim": 8.9 },
+    { "texto": "Adutora", "estilo": "legenda", "inicio": 9.15, "fim": 11.9 },
+    { "texto": "Agachamento sumô", "estilo": "legenda", "inicio": 12.15, "fim": 14.9 },
+    { "texto": "Salva pro próximo treino", "estilo": "cta", "inicio": 15.6, "fim": 18.5 }
+  ],
+  "audioOriginal": 0,
+  "musicaSugerida": "Remember the Name — Fort Minor (começar no refrão)",
+  "capa": { "tempo": 0.9, "texto": "Treino de *perna*", "posicao": "alto" },
+  "legenda": "Ninguém pula o dia de perna. 🦵\nAgachamento, extensora, afundo, adutora e sumô — 4 séries de cada.\nQual desses você mais odeia? 👇",
+  "hashtags": ["treinodeperna", "legday", "academia", "hipertrofia", "foconotreino"],
+  "dica": "Postar entre 18h e 21h; fixar um comentário com a ficha do treino."
+}

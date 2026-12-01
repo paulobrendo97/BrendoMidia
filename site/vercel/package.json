@@ -1,0 +1,6 @@
+{
+  "name": "agentes-brendo",
+  "private": true,
+  "type": "module",
+  "description": "Estúdio do Brendo online: página + funções que conversam com o estúdio do PC pelo banco."
+}

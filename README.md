@@ -1,0 +1,50 @@
+# Estúdio do Brendo
+
+Estúdio que transforma gravações de academia em Reels prontos para o Instagram, com o **CapCut** como editor final.
+
+- **Site local** (`Abrir estúdio.cmd` → http://127.0.0.1:4545): escolhe os vídeos do PC, você descreve o vídeo e a música, a IA assiste aos vídeos e dá 3 ideias com nota, prós e riscos, roteiro, música e legenda do post. "Montar no CapCut" gera uma prévia e o projeto já montado no CapCut (cortes, textos, efeitos, legendas e música).
+- **Legendas**: transcreve a fala de um vídeo ou áudio no próprio PC (faster-whisper), permite corrigir o texto, baixar o `.srt` e montar o vídeo com legenda no estilo Reels (a palavra falada acende).
+- **Site online** (Vercel, com senha): mesma tela, mas só com texto. Os pedidos ficam num banco e o PC executa quando o estúdio está aberto. **Os vídeos nunca saem do PC.**
+
+## Como funciona
+
+```
+editaveis/ (vídeos) ─► estudio.mjs (análise, cortes na batida, textos, cor) ─► prévia .mp4
+                         │                                                   └► capcut.py ─► projeto no CapCut
+site/servidor.mjs ───────┤ site/ia.mjs (Claude Code lê a skill + folhas de contato → ideias e plano)
+                         └ transcrever.py (fala → palavras com tempo → legendas)
+site/ponte.mjs ◄──► Vercel /api/ponte ◄──► banco ◄──► /api/painel ◄──► página online
+```
+
+| Arquivo | O que faz |
+|---|---|
+| `estudio.mjs` | editor em linha de comando: `listar`, `analisar`, `batidas`, `editar <plano> [--rascunho]`, `conferir`, `auto` |
+| `capcut.py` | transforma uma entrega em projeto do CapCut (via [VectCutAPI](https://github.com/sun-guannan/VectCutAPI)) |
+| `transcrever.py` | transcrição local com faster-whisper (modelo `small`, baixado uma vez) |
+| `ferramentas/compor.mjs` | compõe trilhas originais sem direitos (phonk, trap, dark, edm) |
+| `runway.mjs` | IA do Runway (opcional e paga) |
+| `site/` | site local, ponte com o online e o código da Vercel (`site/vercel/`) |
+| `agente-brendo/SKILL.md` | instruções do agente: direção criativa, formato do plano, regras |
+
+## Instalar num PC Windows
+
+Precisa de Node 22+, Git, Python 3.12, CapCut e (para as ideias) o Claude Code instalado e logado.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File instalar.ps1
+```
+
+Depois, dois cliques em **Abrir estúdio.cmd**. Os vídeos vão em `editaveis/` (ou pelo botão "Do computador" no site).
+
+## Site online (opcional)
+
+1. Banco: tabelas `brendo_estado`, `brendo_pedidos` e `brendo_ideias` num Supabase, com RLS ligado e sem acesso para `anon`.
+2. Variáveis na Vercel: `SENHA_PAINEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ESTUDIO_TOKEN`.
+3. No PC, `%USERPROFILE%\.brendo-estudio.json` (fora do repositório): `{"url": "https://<seu-site>.vercel.app", "token": "<ESTUDIO_TOKEN>"}`.
+4. Publicar: `bash site/publicar-online.sh`.
+
+Nenhum vídeo, transcrição, entrega ou segredo vai para este repositório (veja `.gitignore`).
+
+## Licenças
+
+Fontes Anton e Barlow Condensed: SIL Open Font License. VectCutAPI: Apache-2.0 (baixado à parte pelo `instalar.ps1`).

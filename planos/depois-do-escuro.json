@@ -1,0 +1,30 @@
+{
+  "titulo": "depois-do-escuro",
+  "_inspiracao": "TikTok @dextertenn 7184240620565826862 (dark aesthetic, After Dark): sem texto na tela, cortes a cada 4 batidas, planos de clima antes do treino, apagão preto antes do drop, fim no agachamento.",
+  "formato": "reel",
+  "visual": { "look": "noturno", "enquadramento": "auto" },
+  "transicao": "corte",
+  "clipes": [
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4", "inicio": 0.2, "fim": 1.6458, "velocidade": 0.75, "zoom": [1.0, 1.08], "foco": 0.5, "focoY": 0.45 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4", "inicio": 3.0, "fim": 4.928, "zoom": 1.05, "foco": 0.6 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4", "inicio": 4.2, "fim": 5.646, "zoom": 1.4, "foco": 0.62, "focoY": 0.3 },
+    { "arquivo": "ferramentas/preto.png", "duracao": 0.482 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01.mp4", "inicio": 17.7, "fim": 20.0134, "velocidade": 0.6, "suave": true, "zoom": [1.1, 1.22], "foco": 0.61, "focoY": 0.45 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.01 (1).mp4", "inicio": 24.2, "fim": 26.128, "zoom": 1.3, "foco": 0.75, "focoY": 0.25 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.30.59.mp4", "inicio": 1.0, "fim": 2.928, "zoom": 1.25, "foco": 0.44, "focoY": 0.62 },
+    { "arquivo": "editaveis/WhatsApp Video 2026-11-22 at 20.31.02.mp4", "inicio": 29.0, "fim": 32.856, "zoom": [1.05, 1.25], "foco": 0.63, "focoY": 0.43 }
+  ],
+  "textos": [],
+  "audioOriginal": 0,
+  "musica": {
+    "arquivo": "musicas/depois-do-escuro.wav",
+    "bpm": 124.5, "fase": 0, "inicio": 0, "volume": 1,
+    "nome": "Depois do Escuro — trilha original do estúdio (darkwave, 124,5 BPM)",
+    "credito": "Trilha original composta no estúdio, livre de direitos."
+  },
+  "musicaSugerida": "After Dark — Mr.Kitty (o áudio da referência; no app, comece a música no início do trecho mais famoso — os cortes estão a cada 4 batidas no mesmo andamento).",
+  "capa": { "tempo": 7.0, "texto": "Meu hino", "posicao": "alto" },
+  "legenda": "meu hino 🖤",
+  "hashtags": ["fitness", "motivation", "darkaesthetic", "legday", "treino"],
+  "dica": "Estética dark funciona melhor à noite (21h–23h). Sem texto no vídeo de propósito: a vibe faz o trabalho."
+}

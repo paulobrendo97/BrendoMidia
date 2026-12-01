@@ -1,0 +1,16 @@
+{
+  "name": "brendo-midia",
+  "private": true,
+  "type": "module",
+  "description": "Estúdio de vídeos do Brendo para Instagram",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "listar": "node estudio.mjs listar",
+    "auto": "node estudio.mjs auto"
+  },
+  "dependencies": {
+    "@runwayml/sdk": "^4.29.0"
+  }
+}
