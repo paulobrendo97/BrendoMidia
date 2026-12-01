@@ -8,6 +8,8 @@ Pasta de edição dos vídeos de treino do Brendo para o Instagram. Quando ele a
 |---|---|
 | `editaveis/` | originais do Brendo — **nunca alterar ou apagar** |
 | `Abrir estúdio.cmd` → `site/` | **site local** (http://127.0.0.1:4545, só neste PC): escolher/enviar vídeos, descrever o vídeo e a música, a IA dá 3 ideias com opinião, roteiro e legenda do post, "Montar no CapCut" gera prévia + projeto; aba Legendas transcreve e legenda. `site/servidor.mjs` (rotas) + `site/ia.mjs` (chama o Claude Code em modo texto com esta skill) |
+| `site/ponte.mjs` + `site/vercel/` | **site online** https://agentes-brendo.vercel.app (senha do painel): mesma tela só com texto; pedidos vão para o banco (tabelas `brendo_*` no Supabase "passagens") e o estúdio do PC executa quando está aberto. Vídeos nunca saem do PC. Config do PC em `%USERPROFILE%\.brendo-estudio.json` (fora do Git). Publicar: `bash site/publicar-online.sh` |
+| GitHub | repositório **público** `paulobrendo97/BrendoMidia` — só código; nunca commitar vídeos, `.analise/`, `publicacoes/` ou segredos. Commits com o e-mail noreply do GitHub |
 | `transcrever.py` | transcreve a fala no PC (faster-whisper, modelo em `ferramentas/whisper-modelos`) → `.analise/<hash>/transcricao.json` + `legendas.srt` (rodar com o Python do VectCutAPI) |
 | `estudio.mjs` | editor: `listar`, `analisar`, `batidas`, `editar <plano> [--rascunho]`, `conferir`, `auto` |
 | `capcut.py` | exporta uma entrega como projeto do CapCut, com efeitos de entrada e a legenda da fala como faixa de legenda (rodar com `ferramentas\VectCutAPI\venv\Scripts\python.exe`) |
