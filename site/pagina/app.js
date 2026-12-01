@@ -13,7 +13,23 @@ const urlMini = (c, t = 1) => `/miniatura?arquivo=${encodeURIComponent(c)}&t=${(
 const seg = (s) => `${(+s || 0).toFixed((+s || 0) < 10 ? 1 : 0).replace('.', ',')} s`;
 const relogio = (s) => { s = Math.max(0, +s || 0); const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
 
-const estado = { midias: [], escolhidas: new Set(), filtro: 'todos', ideias: [], legSel: null, transcricao: null };
+const estado = { midias: [], escolhidas: new Set(), filtro: 'todos', pasta: 'todas', config: { pastas: [], salvarEm: null }, ideias: [], legSel: null, transcricao: null };
+
+// Miniatura de uma mídia: no PC vem direto do vídeo; online vem a imagem pequena que o PC mandou.
+const urlMiniNuvem = (id) => `/api/painel?acao=miniatura&id=${encodeURIComponent(id)}`;
+function imgMidia(m, t) {
+  if (!m || m.tipo === 'audio') return null;
+  if (REMOTO) return m.mini ? urlMiniNuvem(m.mini) : null;
+  return urlMini(m.arquivo, t ?? Math.min(2, (m.duracao || 0) / 3));
+}
+const midiaDe = (arquivo) => estado.midias.find((m) => m.arquivo === arquivo);
+// "WhatsApp Video 2026-11-22 at 20.30.58.mp4" → "22/11 às 20:30:58"
+function nomeCurto(nome) {
+  const w = /WhatsApp (?:Video|Image) (\d{4})-(\d\d)-(\d\d) at (\d\d)\.(\d\d)\.(\d\d)/i.exec(nome || '');
+  return w ? `${w[3]}/${w[2]} às ${w[4]}:${w[5]}:${w[6]}` : nome;
+}
+// Imagem que não carregou (ex.: miniatura ainda não chegou do PC) some e deixa o ícone por baixo.
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.dataset.some !== undefined) e.target.hidden = true; }, true);
 
 async function apiDireta(caminho, corpo) {
   const r = await fetch(caminho, corpo === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
@@ -31,7 +47,12 @@ async function lerEstadoNuvem(forcar = false) {
   }
   return estadoNuvem;
 }
-const PEDIDOS = { '/api/ideias': 'ideias', '/api/ajustar': 'ajustar', '/api/gerar': 'gerar', '/api/legendar': 'legendar', '/api/transcrever': 'transcrever', '/api/transcricao': 'transcricao' };
+const PEDIDOS = {
+  '/api/ideias': 'ideias', '/api/ajustar': 'ajustar', '/api/gerar': 'gerar', '/api/legendar': 'legendar', '/api/transcrever': 'transcrever', '/api/transcricao': 'transcricao',
+  '/api/navegar': 'navegar', '/api/config': 'config', '/api/salvar-entrega': 'salvar-entrega',
+};
+// Pedidos rápidos: a página espera a resposta do PC na hora (precisa do PC ligado).
+const RAPIDOS = ['navegar', 'config', 'salvar-entrega'];
 function tarefaDoPedido(p, e) {
   const espera = e.online ? 'enviado ao PC, aguardando a vez' : 'esperando o estúdio do PC ser aberto (o pedido fica guardado)';
   return {
@@ -39,12 +60,12 @@ function tarefaDoPedido(p, e) {
     log: p.log || [], segundos: Math.round((Date.now() - new Date(p.criado).getTime()) / 1000), resultado: p.resultado, erro: p.erro,
   };
 }
-async function esperarPedido(id) {
+async function esperarPedido(id, intervalo = 2500) {
   for (;;) {
     const p = await apiDireta(`/api/painel?acao=pedido&id=${id}`);
     if (p.estado === 'pronto') return p.resultado;
     if (p.estado === 'erro') throw new Error(p.erro || 'O PC não conseguiu fazer o pedido.');
-    await new Promise((r) => setTimeout(r, 2500));
+    await new Promise((r) => setTimeout(r, intervalo));
   }
 }
 async function apiNuvem(caminho, corpo) {
@@ -53,7 +74,9 @@ async function apiNuvem(caminho, corpo) {
   if (corpo !== undefined) {
     const tipo = PEDIDOS[rota];
     if (!tipo) throw new Error('Isso só funciona no estúdio do PC.');
+    if (RAPIDOS.includes(tipo) && !(await lerEstadoNuvem(true)).online) throw new Error('O PC está desligado. Abra o "Abrir estúdio.cmd" no PC e tente de novo.');
     const { id } = await apiDireta('/api/painel', { tipo, dados: corpo });
+    if (RAPIDOS.includes(tipo)) { const r = await esperarPedido(id, 1000); estadoNuvemEm = 0; return r; }
     return tipo === 'transcricao' ? esperarPedido(id) : { id };
   }
   if (rota === '/api/tarefa') return tarefaDoPedido(await apiDireta(`/api/painel?acao=pedido&id=${q.get('id')}`), await lerEstadoNuvem());
@@ -62,6 +85,7 @@ async function apiNuvem(caminho, corpo) {
   const pc = e.pc || {};
   if (rota === '/api/estado') return { ia: pc.ia, transcricao: pc.transcricao, capcut: pc.capcut, online: e.online, vistoHa: e.vistoHa };
   if (rota === '/api/midias') return pc.midias || [];
+  if (rota === '/api/config') return pc.config || { pastas: [], salvarEm: null };
   if (rota === '/api/entregas') return pc.entregas || [];
   if (rota === '/api/transcricao') return pc.transcricoes?.[q.get('arquivo')] ?? null;
   if (rota === '/api/ideias-salvas') return e.ideias || [];
@@ -160,7 +184,10 @@ async function carregarEstado() {
 
 // ---------- mídias ----------
 async function carregarMidias(selecionar = []) {
-  estado.midias = await api('/api/midias');
+  [estado.midias, estado.config] = await Promise.all([api('/api/midias'), api('/api/config').catch(() => estado.config)]);
+  if (estado.pasta !== 'todas' && estado.pasta !== 'editaveis' && !estado.config.pastas.some((p) => p.caminho === estado.pasta)) estado.pasta = 'todas';
+  desenharPastas();
+  desenharSalvarEm();
   selecionar.forEach((a) => estado.escolhidas.add(a));
   for (const a of [...estado.escolhidas]) if (!estado.midias.some((m) => m.arquivo === a)) estado.escolhidas.delete(a);
   desenharMidias();
@@ -173,19 +200,21 @@ async function carregarMidias(selecionar = []) {
 }
 
 function desenharMidias() {
-  const lista = estado.midias.filter((m) => m.pasta === 'editaveis' && (m.tipo === 'video' || m.tipo === 'foto'))
+  const lista = estado.midias.filter((m) => m.pasta !== 'musicas' && (m.tipo === 'video' || m.tipo === 'foto'))
+    .filter((m) => estado.pasta === 'todas' || m.pasta === estado.pasta)
     .filter((m) => estado.filtro === 'todos' || (estado.filtro === 'novos' && !m.usado) || (estado.filtro === 'fala' && m.fala));
   const caixa = $('#midias');
   if (!lista.length) {
-    caixa.innerHTML = `<div class="vazio" style="grid-column:1/-1">${icone('upload')}<p>${estado.filtro !== 'todos' ? 'Nada neste filtro.' : REMOTO ? 'Nenhum vídeo no PC ainda (ou o estúdio do PC nunca foi aberto).' : 'Nenhum vídeo ainda. Clique em <b>Do computador</b> ou arraste os arquivos para cá.'}</p></div>`;
+    caixa.innerHTML = `<div class="vazio" style="grid-column:1/-1">${icone('folder')}<p>${estado.filtro !== 'todos' ? 'Nada neste filtro.' : estado.pasta !== 'todas' && estado.pasta !== 'editaveis' ? 'Nenhum vídeo solto nesta pasta.' : REMOTO && !estado.midias.length ? 'Nenhum vídeo no PC ainda (ou o estúdio do PC nunca foi aberto).' : 'Nenhum vídeo ainda. Clique em <b>Buscar pasta no PC</b> para escolher onde estão os seus vídeos.'}</p></div>`;
   } else {
     caixa.innerHTML = lista.map((m) => {
       const n = [...estado.escolhidas].indexOf(m.arquivo) + 1;
-      return `<div class="midia ${n ? 'escolhida' : ''}" data-arquivo="${esc(m.arquivo)}" role="checkbox" aria-checked="${!!n}" tabindex="0" title="${esc(m.nome)}">
-        ${REMOTO ? `<span class="sem-imagem">${icone(m.tipo === 'foto' ? 'folder' : 'film')}</span>` : `<img src="${urlMini(m.arquivo, Math.min(2, (m.duracao || 0) / 3))}" alt="" loading="lazy">`}
+      const img = imgMidia(m);
+      return `<div class="midia ${n ? 'escolhida' : ''}" data-arquivo="${esc(m.arquivo)}" role="checkbox" aria-checked="${!!n}" tabindex="0" title="${esc(m.nome)}${m.pasta !== 'editaveis' ? `\n${esc(m.pasta)}` : ''}">
+        <span class="sem-imagem">${icone(m.tipo === 'foto' ? 'folder' : 'film')}</span>${img ? `<img src="${img}" alt="" loading="lazy" data-some>` : ''}
         <span class="marcar">${n || ''}</span>
         <span class="selos">${m.usado ? '<span class="selo">já usado</span>' : ''}${m.fala ? '<span class="selo selo-lima">fala</span>' : ''}${m.tipo === 'foto' ? '<span class="selo">foto</span>' : ''}</span>
-        <span class="info"><span class="dur">${m.tipo === 'foto' ? 'Foto' : seg(m.duracao)}</span><span class="nome">${esc(m.nome)}</span></span>
+        <span class="info"><span class="dur">${m.tipo === 'foto' ? 'Foto' : seg(m.duracao)}</span><span class="nome">${esc(nomeCurto(m.nome))}</span></span>
         ${m.tipo === 'video' && !REMOTO ? `<button class="ver" aria-label="Assistir ${esc(m.nome)}">${icone('play')}</button>` : ''}
       </div>`;
     }).join('');
@@ -211,6 +240,100 @@ $$('.filtros .chip').forEach((b) => b.addEventListener('click', () => {
   estado.filtro = b.dataset.filtro;
   desenharMidias();
 }));
+
+// ---------- pastas do PC: de onde vêm os vídeos e onde salvar ----------
+function desenharPastas() {
+  const conta = (p) => estado.midias.filter((m) => m.pasta === p && m.tipo !== 'audio').length;
+  const chip = (valor, rotulo, titulo) => `<button class="chip ${estado.pasta === valor ? 'ativo' : ''}" data-pasta="${esc(valor)}" title="${esc(titulo)}">${rotulo}</button>`;
+  const externas = estado.config.pastas || [];
+  $('#pastas').innerHTML = `<span class="rotulo-pastas">${icone('folder')}Pastas</span>` +
+    (externas.length ? chip('todas', 'Todas', 'Vídeos de todas as pastas') : '') +
+    chip('editaveis', `Estúdio <i>${conta('editaveis')}</i>`, 'Pasta editaveis do estúdio') +
+    externas.map((p, i) => `<span class="chip-pasta ${estado.pasta === p.caminho ? 'ativo' : ''}">${chip(p.caminho, `${esc(p.nome)} <i>${conta(p.caminho)}</i>`, p.caminho)}<button class="tirar" data-tirar="${i}" aria-label="Tirar a pasta ${esc(p.nome)} da lista" title="Tirar da lista (não apaga nada)">${icone('x')}</button></span>`).join('') +
+    `<button class="btn btn-claro btn-p" id="buscar-pasta">${icone('busca')}Buscar pasta no PC</button>`;
+}
+$('#pastas').addEventListener('click', async (e) => {
+  if (e.target.closest('#buscar-pasta')) return abrirNavegador('videos');
+  const tirar = e.target.closest('[data-tirar]');
+  if (tirar) {
+    const p = estado.config.pastas[tirar.dataset.tirar];
+    tirar.disabled = true;
+    try {
+      estado.config = await api('/api/config', { remover: p.caminho });
+      if (estado.pasta === p.caminho) estado.pasta = 'todas';
+      await carregarMidias();
+      aviso(`Pasta "${p.nome}" tirada da lista`);
+    } catch (err) { aviso(err.message, true); tirar.disabled = false; }
+    return;
+  }
+  const b = e.target.closest('[data-pasta]');
+  if (!b) return;
+  estado.pasta = b.dataset.pasta;
+  desenharPastas();
+  desenharMidias();
+});
+
+function desenharSalvarEm() {
+  const s = estado.config.salvarEm;
+  $('#salvar-em').innerHTML = `${icone('download')}
+    <div><span class="rotulo">Salvar o vídeo pronto em</span><b title="${esc(s || '')}">${s ? esc(s) : 'Pasta do estúdio (publicacoes)'}</b>
+    <small>${s ? 'Uma cópia do vídeo e da capa vai para esta pasta.' : 'Escolha uma pasta sua para receber uma cópia de cada vídeo pronto.'} O projeto para editar fica no CapCut.</small></div>
+    <span class="salvar-acoes"><button class="btn btn-fantasma btn-p" id="trocar-salvar">${icone('folder')}${s ? 'Trocar' : 'Escolher pasta'}</button>${s ? `<button class="btn-link" id="limpar-salvar">Só no estúdio</button>` : ''}</span>`;
+}
+$('#salvar-em').addEventListener('click', async (e) => {
+  if (e.target.closest('#trocar-salvar')) return abrirNavegador('salvar');
+  if (e.target.closest('#limpar-salvar')) {
+    try { estado.config = await api('/api/config', { salvarEm: null }); desenharSalvarEm(); aviso('Os vídeos prontos ficam só na pasta do estúdio'); } catch (err) { aviso(err.message, true); }
+  }
+});
+
+// Navegador de pastas do PC (funciona no PC e online; online cada clique vai até o PC e volta).
+function abrirNavegador(modo) {
+  abrirModal(`<div class="nav-pastas">
+    <h3>${modo === 'videos' ? 'Onde estão os seus vídeos?' : 'Onde salvar os vídeos prontos?'}</h3>
+    <p class="dica">${modo === 'videos' ? 'Abra a pasta e clique em <b>Usar esta pasta</b>. Os vídeos continuam onde estão: nada é copiado nem apagado.' : 'Abra a pasta e clique em <b>Salvar aqui</b>.'}</p>
+    <div id="nav-corpo"></div></div>`);
+  irPara('', modo);
+}
+async function irPara(caminho, modo) {
+  const corpo = $('#nav-corpo');
+  if (!corpo) return;
+  corpo.innerHTML = `<p class="nav-espera"><span class="giro"></span>${REMOTO ? 'Abrindo a pasta no PC…' : 'Abrindo…'}</p>`;
+  let r;
+  try { r = await api('/api/navegar', { caminho }); } catch (e) {
+    corpo.innerHTML = `<p class="avisos">${icone('alert')} ${esc(e.message)}</p><button class="btn btn-fantasma btn-p" id="nav-inicio">${icone('voltar')}Voltar ao começo</button>`;
+    $('#nav-inicio').onclick = () => irPara('', modo);
+    return;
+  }
+  if (!$('#nav-corpo')) return;
+  const ja = modo === 'videos' && r.caminho && estado.config.pastas.some((p) => p.caminho.toLowerCase() === r.caminho.toLowerCase());
+  corpo.innerHTML = `
+    <div class="nav-topo">${r.pai !== null ? `<button class="btn btn-fantasma btn-p" data-pai>${icone('voltar')}Voltar</button>` : ''}<span class="nav-caminho" title="${esc(r.caminho)}">${esc(r.caminho || 'Este computador')}</span></div>
+    <ul class="nav-lista">${r.pastas.length ? r.pastas.map((p, i) => `<li><button data-i="${i}">${icone(p.disco ? 'disco' : 'folder')}<span>${esc(p.nome)}</span></button></li>`).join('') : '<li class="nav-vazia">Nenhuma pasta aqui dentro.</li>'}</ul>
+    ${r.caminho ? `<div class="nav-rodape">
+      <p>${modo === 'videos' ? (r.videos ? `<b>${r.videos} ${r.videos > 1 ? 'vídeos/fotos' : 'vídeo/foto'}</b> nesta pasta: ${esc(r.exemplos.map(nomeCurto).join(', '))}${r.videos > r.exemplos.length ? '…' : ''}` : 'Nenhum vídeo solto nesta pasta. Abra uma das pastas acima.') : 'Cada vídeo pronto vai ser copiado para esta pasta.'}</p>
+      <button class="btn btn-primario btn-p" data-usar ${modo === 'videos' && (!r.videos || ja) ? 'disabled' : ''}>${icone('check')}${ja ? 'Já está na lista' : modo === 'videos' ? 'Usar esta pasta' : 'Salvar aqui'}</button>
+    </div>` : ''}`;
+  corpo.onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.hasAttribute('data-pai')) return irPara(r.pai, modo);
+    if (b.dataset.i !== undefined) return irPara(r.pastas[b.dataset.i].caminho, modo);
+    if (b.hasAttribute('data-usar')) {
+      b.disabled = true;
+      b.innerHTML = `<span class="giro"></span>Salvando…`;
+      try {
+        estado.config = await api('/api/config', modo === 'videos' ? { adicionar: r.caminho } : { salvarEm: r.caminho });
+        $('#modal').close();
+        if (modo === 'videos') {
+          estado.pasta = estado.config.pastas.find((p) => p.caminho.toLowerCase() === r.caminho.toLowerCase())?.caminho ?? 'todas';
+          aviso('Pasta adicionada. Carregando os vídeos…');
+          await carregarMidias();
+        } else { desenharSalvarEm(); aviso('Pronto: os vídeos prontos vão para essa pasta'); }
+      } catch (err) { aviso(err.message, true); b.disabled = false; b.innerHTML = `${icone('check')}Tentar de novo`; }
+    }
+  };
+}
 
 // ---------- envio de arquivos (do computador para editaveis/ ou musicas/) ----------
 function enviarArquivo(arquivo, pasta) {
@@ -300,11 +423,10 @@ function mostrarIdeias(r) {
 }
 
 function capaDe(ideia) {
-  if (REMOTO) return null;
   const c = ideia.capa?.arquivo ? ideia.capa : null;
-  if (c && estado.midias.some((m) => m.arquivo === c.arquivo)) return urlMini(c.arquivo, c.tempo);
+  if (c && midiaDe(c.arquivo)) return imgMidia(midiaDe(c.arquivo), c.tempo);
   const cl = ideia.plano.clipes[0];
-  return urlMini(cl.arquivo, ((cl.inicio ?? 0) + (cl.fim ?? 0)) / 2);
+  return imgMidia(midiaDe(cl.arquivo), ((cl.inicio ?? 0) + (cl.fim ?? 0)) / 2);
 }
 
 function linhaDoTempo(plano) {
@@ -313,7 +435,7 @@ function linhaDoTempo(plano) {
   const blocos = plano.clipes.map((c, i) => {
     const meio = c.fim !== undefined ? ((c.inicio ?? 0) + c.fim) / 2 : 0;
     const extras = [c.velocidade && c.velocidade !== 1 ? `${c.velocidade}x` : '', c.entrada || ''].filter(Boolean).join(' · ');
-    return `<div style="flex:${durs[i].toFixed(3)};${REMOTO ? '' : `background-image:url('${urlMini(c.arquivo, meio)}')`}" title="${esc(`${i + 1}. ${seg(durs[i])}${extras ? ` · ${extras}` : ''}`)}"><span>${i + 1}</span></div>`;
+    return `<div style="flex:${durs[i].toFixed(3)};${imgMidia(midiaDe(c.arquivo), meio) ? `background-image:url('${imgMidia(midiaDe(c.arquivo), meio)}')` : ''}" title="${esc(`${i + 1}. ${seg(durs[i])}${extras ? ` · ${extras}` : ''}`)}"><span>${i + 1}</span></div>`;
   }).join('');
   return { html: `<div class="linha-tempo">${blocos}</div><div class="regua"><span>0 s</span><span>${plano.clipes.length} cortes</span><span>${seg(total)}</span></div>`, total };
 }
@@ -330,7 +452,7 @@ function cartaoIdeia(ideia, i) {
   const legenda = [ideia.legenda || ideia.plano.legenda || '', (ideia.hashtags || ideia.plano.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');
   el.innerHTML = `
     <div class="ideia-cabeca">
-      <div class="celular">${capaDe(ideia) ? `<img src="${capaDe(ideia)}" alt="Capa sugerida">` : ''}<div class="capa-texto">${destaque(ideia.capa?.texto || ideia.plano.capa?.texto || '')}</div><span class="dur">${seg(lt.total)}</span></div>
+      <div class="celular">${capaDe(ideia) ? `<img src="${capaDe(ideia)}" alt="Capa sugerida" data-some>` : ''}<div class="capa-texto">${destaque(ideia.capa?.texto || ideia.plano.capa?.texto || '')}</div><span class="dur">${seg(lt.total)}</span></div>
       <div>
         <h3>${esc(ideia.nome || ideia.plano.titulo)}</h3>
         <p class="conceito">${esc(ideia.conceito)}</p>
@@ -408,12 +530,14 @@ function cartaoResultado(r) {
     <div>
       <p class="ok">${icone('check')}Pronto no CapCut</p>
       <p>Abra o CapCut: o projeto <b>${esc(r.capcut?.nome)}</b> está na lista de projetos, já montado (${[`${r.cortes || 1} ${(r.cortes || 1) > 1 ? 'cortes' : 'corte'}`, r.textos ? `${r.textos} textos` : '', r.capcut?.legendas ? `${r.capcut.legendas} legendas` : '', r.musica ? 'música' : ''].filter(Boolean).join(', ')}). ${REMOTO ? 'A prévia ficou na pasta do PC' : 'Ao lado está a prévia em qualidade de rascunho'}, com ${seg(r.duracao)}${r.bpm ? ` e ${Math.round(r.bpm)} BPM` : ''}.</p>
+      ${r.salvoEm ? `<p class="salvo">${icone('download')}<span>Cópia salva em <b>${esc(r.salvoEm)}</b></span></p>` : ''}
       ${r.capcut?.aviso ? `<p class="avisos">${esc(r.capcut.aviso)}</p>` : ''}
       ${avisos.length ? `<p class="avisos">${icone('alert')} ${esc(avisos.join(' · '))}</p>` : ''}
       <div class="acoes-linha so-local">
         <button class="btn btn-primario btn-p" data-r="capcut">${icone('scissors')}Abrir CapCut</button>
         <button class="btn btn-fantasma btn-p" data-r="pasta">${icone('folder')}Pasta do projeto</button>
         <button class="btn btn-fantasma btn-p" data-r="previa">${icone('film')}Arquivos da prévia</button>
+        ${r.salvoEm ? `<button class="btn btn-fantasma btn-p" data-r="salvo">${icone('download')}Abrir onde salvou</button>` : ''}
       </div>
     </div>`;
   d.addEventListener('click', (e) => {
@@ -422,6 +546,7 @@ function cartaoResultado(r) {
     if (b.dataset.r === 'capcut') abrirCapCut();
     if (b.dataset.r === 'pasta') abrirPasta({ capcut: r.capcut?.nome });
     if (b.dataset.r === 'previa') abrirPasta({ caminho: r.video });
+    if (b.dataset.r === 'salvo') abrirPasta({ caminho: r.salvoEm });
   });
   return d;
 }
@@ -458,11 +583,11 @@ $('#modal').addEventListener('click', (e) => { if (e.target === $('#modal')) $('
 
 // ---------- legendas / transcrição ----------
 function desenharListaLeg() {
-  const lista = estado.midias.filter((m) => (m.tipo === 'video' && m.pasta === 'editaveis') || m.tipo === 'audio');
+  const lista = estado.midias.filter((m) => (m.tipo === 'video' && m.pasta !== 'musicas') || m.tipo === 'audio');
   $('#lista-leg').innerHTML = lista.length ? lista.map((m) => `
     <button class="item-leg ${estado.legSel === m.arquivo ? 'escolhida' : ''}" data-arquivo="${esc(m.arquivo)}">
-      ${m.tipo === 'video' && !REMOTO ? `<img class="mini" src="${urlMini(m.arquivo, 1)}" alt="" loading="lazy">` : `<span class="mini">${icone(m.tipo === 'video' ? 'film' : 'music')}</span>`}
-      <span><span class="t1">${esc(m.nome)}</span><span class="t2">${m.tipo === 'audio' ? 'Áudio' : 'Vídeo'} · ${seg(m.duracao)}${m.audio === false ? ' · sem som' : ''}</span></span>
+      ${m.tipo === 'video' && imgMidia(m, 1) ? `<img class="mini" src="${imgMidia(m, 1)}" alt="" loading="lazy">` : `<span class="mini">${icone(m.tipo === 'video' ? 'film' : 'music')}</span>`}
+      <span><span class="t1" title="${esc(m.nome)}">${esc(nomeCurto(m.nome))}</span><span class="t2">${m.tipo === 'audio' ? 'Áudio' : 'Vídeo'} · ${seg(m.duracao)}${m.audio === false ? ' · sem som' : ''}</span></span>
       ${m.transcrito ? '<span class="selo selo-lima">transcrito</span>' : ''}
     </button>`).join('') : `<div class="vazio">${icone('upload')}<p>Nenhum vídeo ou áudio ainda.</p></div>`;
 }
@@ -574,11 +699,12 @@ $('#legendar').addEventListener('click', async () => {
 });
 
 // ---------- entregas ----------
+const capaEntrega = (x) => (REMOTO ? (x.mini ? urlMiniNuvem(x.mini) : null) : x.capa ? urlArq(x.capa) : urlMini(x.video, 1));
 async function carregarEntregas() {
   const lista = await api('/api/entregas');
   $('#entregas').innerHTML = lista.length ? lista.map((x, i) => `
     <button class="entrega" data-i="${i}">
-      <div class="capa" style="${x.capa && !REMOTO ? `background-image:url('${urlArq(x.capa)}')` : ''}">${REMOTO ? `<span class="capa-nome">${esc(x.nome.replace(/-/g, ' '))}</span>` : ''}<span class="selos">${x.rascunho ? '<span class="selo">prévia</span>' : '<span class="selo selo-lima">final</span>'}${x.noCapCut ? '<span class="selo">no CapCut</span>' : ''}</span></div>
+      <div class="capa" style="${capaEntrega(x) ? `background-image:url('${capaEntrega(x)}')` : ''}">${!capaEntrega(x) ? `<span class="capa-nome">${esc(x.nome.replace(/-/g, ' '))}</span>` : ''}<span class="selos">${x.rascunho ? '<span class="selo">prévia</span>' : '<span class="selo selo-lima">final</span>'}${x.noCapCut ? '<span class="selo">no CapCut</span>' : ''}</span></div>
       <div class="rodape"><b>${esc(x.nome)}</b><span>${x.duracao ? seg(x.duracao) + ' · ' : ''}${new Date(x.data).toLocaleDateString('pt-BR')}</span></div>
     </button>`).join('') : `<div class="vazio" style="grid-column:1/-1">${icone('film')}<p>Nenhuma entrega ainda.</p></div>`;
   $('#entregas').onclick = (e) => {
@@ -590,11 +716,18 @@ async function carregarEntregas() {
       <div><h3>${esc(x.nome)}</h3>${REMOTO ? `<p class="dica">${x.duracao ? seg(x.duracao) + ' · ' : ''}o vídeo está no PC${x.noCapCut ? ' e no CapCut' : ''}.</p>` : ''}${leg ? `<p class="subtitulo">Legenda do post</p><div class="legenda-post">${esc(leg)}</div>` : ''}
       <div class="acoes-linha" style="margin-top:12px">
         ${leg ? `<button class="btn btn-primario btn-p" id="m-copiar">${icone('copy')}Copiar legenda</button>` : ''}
+        ${estado.config.salvarEm ? `<button class="btn btn-fantasma btn-p" id="m-salvar" title="${esc(estado.config.salvarEm)}">${icone('download')}Salvar na minha pasta</button>` : ''}
         ${REMOTO ? '' : `<button class="btn btn-fantasma btn-p" id="m-pasta">${icone('folder')}Abrir pasta</button>`}
         ${x.noCapCut && !REMOTO ? `<button class="btn btn-fantasma btn-p" id="m-capcut">${icone('scissors')}Abrir CapCut</button>` : ''}
       </div></div></div>`);
     $('#m-copiar')?.addEventListener('click', () => copiar(leg));
     $('#m-pasta')?.addEventListener('click', () => abrirPasta({ caminho: x.video }));
+    $('#m-salvar')?.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      try { const r = await api('/api/salvar-entrega', { nome: x.nome, rascunho: x.rascunho }); aviso(`Salvo em ${r.salvoEm}`); } catch (e) { aviso(e.message, true); }
+      b.disabled = false;
+    });
     $('#m-capcut')?.addEventListener('click', abrirCapCut);
   };
 }

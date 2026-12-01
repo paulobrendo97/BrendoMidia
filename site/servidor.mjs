@@ -6,7 +6,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import os from 'node:os';
 import { RAIZ, ENTRADA, SAIDA, ANALISES, FONTES, FFMPEG, sondar, hashArquivo, tipoDe, listarArquivos, num } from '../lib/midia.mjs';
 import { pedirIdeias, ajustarIdeia, validarIdeia, acharClaude } from './ia.mjs';
 import { iniciarPonte } from './ponte.mjs';
@@ -22,19 +23,95 @@ const IDEIAS = path.join(ANALISES, 'ideias');
 // Pastas que o navegador pode ler (tudo dentro de BrendoMidia).
 const LEITURA = ['editaveis', 'musicas', 'publicacoes', '.analise', 'referencias'];
 
-const rel = (p) => path.relative(RAIZ, p).replaceAll('\\', '/');
+const CONFIG = path.join(ANALISES, 'config.json');
+// Caminho mostrado na página: relativo dentro do estúdio, completo nas pastas de fora.
+const rel = (p) => {
+  const r = path.relative(RAIZ, p);
+  return (r.startsWith('..') || path.isAbsolute(r) ? path.resolve(p) : r).replaceAll('\\', '/');
+};
 const slug = (s) => String(s || 'video').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'video';
+const igualCaminho = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const dentroDe = (abs, pasta) => igualCaminho(abs, pasta) || path.resolve(abs).toLowerCase().startsWith(path.resolve(pasta).toLowerCase().replace(/[\\/]$/, '') + path.sep);
+
+// ---------- configuração: pastas de vídeos do PC e pasta onde salvar ----------
+function lerConfig() {
+  try {
+    const c = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+    return { pastas: (c.pastas || []).filter((p) => fs.existsSync(p)), salvarEm: c.salvarEm && fs.existsSync(c.salvarEm) ? c.salvarEm : null };
+  } catch { return { pastas: [], salvarEm: null }; }
+}
+function pastaValida(caminho) {
+  const c = String(caminho || '');
+  if (!path.isAbsolute(c) || !fs.existsSync(c) || !fs.statSync(c).isDirectory()) throw new Erro(400, 'Pasta não encontrada.');
+  return path.resolve(c);
+}
+function atualizarConfig(b) {
+  const c = lerConfig();
+  if (b.adicionar) {
+    const abs = pastaValida(b.adicionar);
+    if (/^[A-Z]:\\?$/i.test(abs)) throw new Erro(400, 'Escolha uma pasta, não o disco inteiro.');
+    if (dentroDe(abs, RAIZ)) throw new Erro(400, 'Essa pasta já faz parte do estúdio. Escolha outra.');
+    if (dentroDe(RAIZ, abs)) throw new Erro(400, 'Essa pasta tem o estúdio dentro dela. Escolha uma pasta mais específica.');
+    if (!c.pastas.some((p) => igualCaminho(p, abs))) c.pastas.push(abs);
+  }
+  if (b.remover) c.pastas = c.pastas.filter((p) => !igualCaminho(p, String(b.remover)));
+  if ('salvarEm' in b) c.salvarEm = b.salvarEm ? pastaValida(b.salvarEm) : null;
+  fs.mkdirSync(ANALISES, { recursive: true });
+  fs.writeFileSync(CONFIG, JSON.stringify(c, null, 2));
+  return configPublica();
+}
+const configPublica = () => {
+  const c = lerConfig();
+  return { pastas: c.pastas.map((p) => ({ caminho: p, nome: path.basename(p) || p })), salvarEm: c.salvarEm, salvarPadrao: SAIDA };
+};
+
+// Navegador de pastas do PC: só nomes de pastas e quantos vídeos cada uma tem.
+function navegar(caminho) {
+  if (!caminho) {
+    const casa = os.homedir();
+    const atalhos = [['Área de trabalho', 'Desktop'], ['Downloads', 'Downloads'], ['Vídeos', 'Videos'], ['Imagens', 'Pictures'], ['Documentos', 'Documents'], ['Área de trabalho (OneDrive)', 'OneDrive/Desktop'], ['OneDrive', 'OneDrive']]
+      .map(([nome, p]) => ({ nome, caminho: path.join(casa, p) })).filter((x) => fs.existsSync(x.caminho));
+    const discos = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].filter((l) => fs.existsSync(`${l}:\\`)).map((l) => ({ nome: `Disco ${l}:`, caminho: `${l}:\\`, disco: true }));
+    return { caminho: '', pai: null, pastas: [...atalhos, ...discos], videos: 0, exemplos: [] };
+  }
+  const abs = pastaValida(caminho);
+  let itens;
+  try { itens = fs.readdirSync(abs, { withFileTypes: true }); } catch { throw new Erro(403, 'O Windows não deixou abrir essa pasta.'); }
+  const esconder = ['node_modules', 'System Volume Information', 'Windows', 'ProgramData', 'AppData', 'Program Files', 'Program Files (x86)', 'Recovery', 'PerfLogs'];
+  const pastas = itens.filter((e) => e.isDirectory() && !/^[.$]/.test(e.name) && !esconder.includes(e.name))
+    .map((e) => ({ nome: e.name, caminho: path.join(abs, e.name) })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const midias = itens.filter((e) => e.isFile() && ['video', 'foto'].includes(tipoDe(e.name))).map((e) => e.name);
+  return { caminho: abs, pai: path.dirname(abs) === abs ? '' : path.dirname(abs), pastas: pastas.slice(0, 400), videos: midias.length, exemplos: midias.slice(0, 5) };
+}
+
+// Copia o vídeo pronto (e a capa) para a pasta que o Brendo escolheu.
+function salvarNaPasta(videoAbs, titulo) {
+  const { salvarEm } = lerConfig();
+  if (!salvarEm) return null;
+  const base = slug(titulo);
+  let destino = path.join(salvarEm, `${base}.mp4`);
+  for (let n = 2; fs.existsSync(destino); n++) destino = path.join(salvarEm, `${base} (${n}).mp4`);
+  fs.copyFileSync(videoAbs, destino);
+  const capa = path.join(path.dirname(videoAbs), 'capa.jpg');
+  if (fs.existsSync(capa)) fs.copyFileSync(capa, destino.replace(/\.mp4$/, ' - capa.jpg'));
+  return destino;
+}
 
 function dentro(caminho, raizes = LEITURA) {
   const abs = path.resolve(RAIZ, String(caminho || ''));
-  const ok = raizes.some((r) => abs === path.join(RAIZ, r) || abs.startsWith(path.join(RAIZ, r) + path.sep));
+  const ok = raizes.some((r) => abs === path.join(RAIZ, r) || abs.startsWith(path.join(RAIZ, r) + path.sep))
+    // vídeos das pastas que o Brendo escolheu (só os arquivos soltos nelas)
+    || (raizes.includes('editaveis') && lerConfig().pastas.some((p) => igualCaminho(path.dirname(abs), p)));
   if (!ok) throw new Erro(403, 'Caminho fora das pastas do estúdio.');
   return abs;
 }
 class Erro extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 // ---------- mídias (com cache por tamanho+data) ----------
-const cacheInfo = new Map();
+// Guardado também em disco: calcular o hash de vídeo grande demora.
+const CACHE_DISCO = path.join(ANALISES, 'cache-midias.json');
+const cacheInfo = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(CACHE_DISCO, 'utf8')); } catch { return {}; } })()));
+let gravarCache;
 function infoMidia(abs) {
   const st = fs.statSync(abs);
   const chave = `${abs}|${st.size}|${st.mtimeMs}`;
@@ -48,6 +125,8 @@ function infoMidia(abs) {
     Object.assign(item, { duracao: +i.duracao.toFixed(2), tela: i.largura ? `${i.largura}x${i.altura}` : null, audio: i.temAudio, vertical: i.altura > i.largura });
   } catch { item.aviso = 'não consegui ler este arquivo'; }
   cacheInfo.set(chave, item);
+  clearTimeout(gravarCache);
+  gravarCache = setTimeout(() => { try { fs.writeFileSync(CACHE_DISCO, JSON.stringify(Object.fromEntries(cacheInfo))); } catch {} }, 1500);
   return item;
 }
 const infoSegura = (arquivo) => {
@@ -57,9 +136,15 @@ function listarMidias() {
   const reg = fs.existsSync(path.join(SAIDA, 'registro.json')) ? JSON.parse(fs.readFileSync(path.join(SAIDA, 'registro.json'), 'utf8')) : {};
   const hashes = new Map(Object.entries(reg).map(([h, v]) => [h.slice(0, 12), v.entrega]));
   const itens = [];
-  for (const [pasta, dir] of [['editaveis', ENTRADA], ['musicas', MUSICAS]]) {
-    if (!fs.existsSync(dir)) continue;
-    for (const abs of listarArquivos(dir)) {
+  const fontes = [['editaveis', listarArquivos(ENTRADA)], ['musicas', listarArquivos(MUSICAS)]];
+  // Pastas escolhidas no PC: só os arquivos soltos nelas (não varre subpastas).
+  for (const p of lerConfig().pastas) {
+    let arqs = [];
+    try { arqs = fs.readdirSync(p, { withFileTypes: true }).filter((e) => e.isFile() && ['video', 'foto'].includes(tipoDe(e.name))).map((e) => path.join(p, e.name)); } catch {}
+    fontes.push([p, arqs.slice(0, 300)]);
+  }
+  for (const [pasta, arquivos] of fontes) {
+    for (const abs of arquivos) {
       const tipo = tipoDe(abs);
       if (!['video', 'foto', 'audio'].includes(tipo)) continue;
       const item = { ...infoMidia(abs), pasta };
@@ -67,6 +152,7 @@ function listarMidias() {
       item.transcrito = !!ft && fs.existsSync(ft);
       item.fala = item.transcrito && JSON.parse(fs.readFileSync(ft, 'utf8')).trechos.length > 0;
       item.usado = hashes.get(item.hash) ?? null;
+      item.mini = item.hash && item.tipo !== 'audio' ? `m-${item.hash}` : null;
       itens.push(item);
     }
   }
@@ -215,7 +301,9 @@ async function gerar(ideia, etapa) {
   const r = jsonDe(await rodar(process.execPath, ['estudio.mjs', 'editar', arqPlano, '--rascunho']));
   etapa('criando o projeto no CapCut');
   const cc = jsonDe(await rodar(PYTHON, ['capcut.py', r.entrega]));
-  return { ...r, plano: rel(arqPlano), cortes: plano.clipes.length, textos: (plano.textos || []).length, musica: !!plano.musica?.arquivo, capcut: { nome: plano.titulo, pasta: cc.noCapCut, legendas: cc.legendas, aviso: cc.aviso }, legenda: plano.legenda, hashtags: plano.hashtags };
+  let salvoEm = null;
+  try { salvoEm = salvarNaPasta(path.resolve(RAIZ, r.video), plano.titulo); } catch (e) { etapa(`não consegui salvar na sua pasta: ${e.message}`); }
+  return { ...r, salvoEm, plano: rel(arqPlano), cortes: plano.clipes.length, textos: (plano.textos || []).length, musica: !!plano.musica?.arquivo, capcut: { nome: plano.titulo, pasta: cc.noCapCut, legendas: cc.legendas, aviso: cc.aviso }, legenda: plano.legenda, hashtags: plano.hashtags };
 }
 
 // Legendar um vídeo só: o vídeo inteiro, com o som original e a legenda da fala.
@@ -246,6 +334,8 @@ function listarEntregas() {
         nome: d.name, rascunho, video: rel(path.join(dir, video)), capa: fs.existsSync(path.join(dir, 'capa.jpg')) ? rel(path.join(dir, 'capa.jpg')) : null,
         duracao: plano._render?.duracao, legenda: plano.legenda, hashtags: plano.hashtags, data: fs.statSync(path.join(dir, video)).mtime.toISOString(),
         noCapCut: fs.existsSync(path.join(PROJETOS_CAPCUT, plano.titulo || d.name)),
+        // miniatura para o site online: a capa, ou um quadro do vídeo quando a entrega não tem capa
+        mini: `c-${createHash('sha1').update(`${dir}|${fs.statSync(path.join(dir, fs.existsSync(path.join(dir, 'capa.jpg')) ? 'capa.jpg' : video)).mtimeMs}`).digest('hex').slice(0, 16)}`,
       });
     }
   }
@@ -313,6 +403,15 @@ const rotas = {
     pastaEditaveis: ENTRADA, pastaCapCut: PROJETOS_CAPCUT,
   }),
   'GET /api/midias': () => listarMidias(),
+  'GET /api/config': () => configPublica(),
+  'POST /api/config': async (_, b) => atualizarConfig(b),
+  'POST /api/navegar': async (_, b) => navegar(b.caminho),
+  'POST /api/salvar-entrega': async (_, b) => {
+    const e = listarEntregas().find((x) => x.nome === b.nome && !!x.rascunho === !!b.rascunho);
+    if (!e) throw new Erro(404, 'Entrega não encontrada.');
+    if (!lerConfig().salvarEm) throw new Erro(400, 'Escolha antes a pasta onde salvar.');
+    return { salvoEm: salvarNaPasta(path.resolve(RAIZ, e.video), e.nome) };
+  },
   'GET /api/entregas': () => listarEntregas(),
   'GET /api/tarefa': (q) => {
     const t = tarefas.get(q.get('id'));
@@ -382,7 +481,9 @@ const rotas = {
     return { ok: true };
   },
   'POST /api/abrir-pasta': async (_, b) => {
-    const abs = b.capcut ? path.join(PROJETOS_CAPCUT, slug(b.capcut)) : dentro(b.caminho);
+    const salvarEm = lerConfig().salvarEm;
+    const naMinhaPasta = salvarEm && path.isAbsolute(String(b.caminho || '')) && dentroDe(String(b.caminho), salvarEm);
+    const abs = b.capcut ? path.join(PROJETOS_CAPCUT, slug(b.capcut)) : naMinhaPasta ? path.resolve(b.caminho) : dentro(b.caminho);
     if (!fs.existsSync(abs)) throw new Erro(404, 'Pasta não encontrada.');
     spawn('explorer.exe', fs.statSync(abs).isDirectory() ? [abs] : [`/select,${abs}`], { detached: true, stdio: 'ignore' }).unref();
     return { ok: true };
@@ -425,21 +526,23 @@ servidor.listen(PORTA, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${PORTA}`;
   console.log(`Estúdio do Brendo aberto em ${url}  (feche esta janela para desligar)`);
   if (process.argv.includes('--abrir')) spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
-  iniciarPonte({ executar: executarPedido, retrato, ideiasLocais });
+  iniciarPonte({ executar: executarPedido, retrato, ideiasLocais, miniaturaOnline });
 });
 
 // ---------- pedidos que chegam do site online (via site/ponte.mjs) ----------
 const ROTA_DO_PEDIDO = { ideias: 'POST /api/ideias', ajustar: 'POST /api/ajustar', gerar: 'POST /api/gerar', legendar: 'POST /api/legendar', transcrever: 'POST /api/transcrever' };
 async function executarPedido(tipo, dados) {
   if (tipo === 'transcricao') return { resultado: salvarTranscricao(dados.arquivo, dados.trechos || []) };
+  const rapidos = { navegar: 'POST /api/navegar', config: 'POST /api/config', 'salvar-entrega': 'POST /api/salvar-entrega' };
+  if (rapidos[tipo]) return { resultado: await rotas[rapidos[tipo]](null, dados) };
   const rota = rotas[ROTA_DO_PEDIDO[tipo]];
   if (!rota) throw new Error(`Pedido desconhecido: ${tipo}`);
   return { tarefa: await rota(null, dados) };
 }
 // Retrato do PC para o site online: só texto (nomes, durações, legendas). Nada de vídeo ou imagem.
 function retrato() {
-  const midias = listarMidias().map(({ arquivo, nome, tipo, duracao, tela, audio, transcrito, fala, usado, pasta, data }) =>
-    ({ arquivo, nome, tipo, duracao, tela, audio, transcrito, fala, usado: !!usado, pasta, data }));
+  const midias = listarMidias().map(({ arquivo, nome, tipo, duracao, tela, audio, transcrito, fala, usado, pasta, data, mini }) =>
+    ({ arquivo, nome, tipo, duracao, tela, audio, transcrito, fala, usado: !!usado, pasta, data, mini }));
   const transcricoes = {};
   for (const m of listarMidias().filter((x) => x.transcrito)) {
     try {
@@ -447,8 +550,25 @@ function retrato() {
       transcricoes[m.arquivo] = { texto: t.texto, duracao: t.duracao, trechos: t.trechos.map(({ inicio, fim, texto }) => ({ inicio, fim, texto })) };
     } catch {}
   }
-  const entregas = listarEntregas().map(({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut }) => ({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, capa: null }));
-  return { ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), midias, entregas, transcricoes, enviado: new Date().toISOString() };
+  const entregas = listarEntregas().map(({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, mini }) => ({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, mini, capa: null }));
+  return { config: configPublica(), ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), midias, entregas, transcricoes, enviado: new Date().toISOString() };
+}
+// Miniatura pequena (240 px) para o site online reconhecer o vídeo: uma imagem parada, nunca o vídeo.
+function miniaturaOnline(id) {
+  let abs, t = 0;
+  if (id.startsWith('m-')) {
+    const m = listarMidias().find((x) => x.mini === id);
+    if (!m) return null;
+    abs = path.resolve(RAIZ, m.arquivo);
+    t = m.tipo === 'foto' ? 0 : Math.min(2, (m.duracao || 0) / 3);
+  } else {
+    const e = listarEntregas().find((x) => x.mini === id);
+    if (!e) return null;
+    abs = path.resolve(RAIZ, e.capa || e.video);
+    t = 1;
+  }
+  const ent = tipoDe(abs) === 'video' ? ['-ss', num(t), '-i', abs] : ['-i', abs];
+  return execFileSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', ...ent, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '6', '-f', 'mjpeg', 'pipe:1'], { maxBuffer: 8e6 }).toString('base64');
 }
 function ideiasLocais() {
   if (!fs.existsSync(IDEIAS)) return [];

@@ -4,7 +4,8 @@ Estúdio que transforma gravações de academia em Reels prontos para o Instagra
 
 - **Site local** (`Abrir estúdio.cmd` → http://127.0.0.1:4545): escolhe os vídeos do PC, você descreve o vídeo e a música, a IA assiste aos vídeos e dá 3 ideias com nota, prós e riscos, roteiro, música e legenda do post. "Montar no CapCut" gera uma prévia e o projeto já montado no CapCut (cortes, textos, efeitos, legendas e música).
 - **Legendas**: transcreve a fala de um vídeo ou áudio no próprio PC (faster-whisper), permite corrigir o texto, baixar o `.srt` e montar o vídeo com legenda no estilo Reels (a palavra falada acende).
-- **Site online** (Vercel, com senha): mesma tela, mas só com texto. Os pedidos ficam num banco e o PC executa quando o estúdio está aberto. **Os vídeos nunca saem do PC.**
+- **Pastas do PC**: "Buscar pasta no PC" mostra os vídeos de qualquer pasta (sem copiar nada) e "Salvar o vídeo pronto em" manda uma cópia de cada vídeo pronto para a pasta que você escolher.
+- **Site online** (Vercel, com senha): mesma tela, com uma miniatura pequena de cada vídeo para reconhecer. Os pedidos ficam num banco e o PC executa quando o estúdio está aberto. **Os vídeos nunca saem do PC** (para não mandar nem as miniaturas, ponha `"miniaturas": false` no `.brendo-estudio.json`).
 
 ## Como funciona
 

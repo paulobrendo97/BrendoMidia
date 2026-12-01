@@ -2,10 +2,11 @@
 // GET  ?acao=estado        → estado do PC (vídeos, entregas, transcrições) + pedidos recentes + ideias salvas
 // GET  ?acao=pedido&id=    → um pedido (para acompanhar)
 // GET  ?acao=ideia&id=     → ideias salvas
+// GET  ?acao=miniatura&id= → imagem pequena de um vídeo (enviada pelo PC)
 // POST {tipo, dados}       → novo pedido para o PC executar
 import { db, lerCorpo, responder } from './_db.js';
 
-const TIPOS = ['ideias', 'ajustar', 'gerar', 'legendar', 'transcrever', 'transcricao'];
+const TIPOS = ['ideias', 'ajustar', 'gerar', 'legendar', 'transcrever', 'transcricao', 'navegar', 'config', 'salvar-entrega'];
 const uuid = (s) => /^[0-9a-f-]{36}$/.test(String(s || ''));
 
 export default async function handler(req, res) {
@@ -23,6 +24,16 @@ export default async function handler(req, res) {
       if (!uuid(id)) return responder(res, 400, { erro: 'Pedido inválido.' });
       const [p] = await db(`brendo_pedidos?id=eq.${id}&select=*`);
       return p ? responder(res, 200, p) : responder(res, 404, { erro: 'Pedido não encontrado.' });
+    }
+    if (req.method === 'GET' && acao === 'miniatura') {
+      const id = String(url.searchParams.get('id') || '');
+      if (!/^[mc]-[\w]{8,40}$/.test(id)) return responder(res, 400, { erro: 'Miniatura inválida.' });
+      const [m] = await db(`brendo_estado?id=eq.${encodeURIComponent(`mini:${id}`)}&select=dados`);
+      if (!m?.dados?.jpg) return responder(res, 404, { erro: 'Miniatura ainda não chegou do PC.' });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+      return res.end(Buffer.from(m.dados.jpg, 'base64'));
     }
     if (req.method === 'GET' && acao === 'ideia') {
       const id = String(url.searchParams.get('id') || '').replace(/[^\w-]/g, '');

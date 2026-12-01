@@ -43,6 +43,17 @@ export default async function handler(req, res) {
       await db('brendo_ideias', { metodo: 'POST', corpo: { id: String(b.id), data: b.data || agora, pedido: b.pedido ?? null, resposta: b.resposta ?? null }, prefer: 'resolution=merge-duplicates' });
       return responder(res, 200, { ok: true });
     }
+    if (b.acao === 'miniatura') {
+      // Imagem parada pequena (JPEG em base64) para reconhecer o vídeo no site. Guardada em brendo_estado com id "mini:<id>".
+      const id = String(b.id || '');
+      if (!/^[mc]-[\w]{8,40}$/.test(id) || typeof b.jpg !== 'string' || b.jpg.length > 300000) return responder(res, 400, { erro: 'Miniatura inválida.' });
+      await db('brendo_estado', { metodo: 'POST', corpo: { id: `mini:${id}`, dados: { jpg: b.jpg }, atualizado: agora }, prefer: 'resolution=merge-duplicates' });
+      return responder(res, 200, { ok: true });
+    }
+    if (b.acao === 'miniaturas-ids') {
+      const ids = await db('brendo_estado?id=like.mini:*&select=id');
+      return responder(res, 200, { ids: ids.map((x) => x.id.slice(5)) });
+    }
     if (b.acao === 'ideias-ids') {
       const ids = await db('brendo_ideias?select=id');
       return responder(res, 200, { ids: ids.map((x) => x.id) });

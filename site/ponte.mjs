@@ -1,8 +1,10 @@
 // Ponte com o site online (Vercel). Roda dentro do servidor do estúdio, no PC.
 // • a cada 20 s manda um retrato do PC (lista de vídeos só com nome/duração, entregas, transcrições em texto);
 // • a cada 4 s pega um pedido feito no site, executa aqui (IA, transcrição, CapCut) e devolve o andamento.
-// Vídeos e imagens nunca saem do PC.
+// • manda uma miniatura pequena (240 px, uma imagem parada) de cada vídeo, para reconhecer no celular.
+// O vídeo em si nunca sai do PC.
 // Configuração (fora do repositório): %USERPROFILE%\.brendo-estudio.json → {"url": "https://...vercel.app", "token": "..."}
+// Para não mandar miniaturas: acrescente "miniaturas": false nesse arquivo.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,12 +12,12 @@ import path from 'node:path';
 const CONFIG = path.join(os.homedir(), '.brendo-estudio.json');
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function iniciarPonte({ executar, retrato, ideiasLocais }) {
+export function iniciarPonte({ executar, retrato, ideiasLocais, miniaturaOnline }) {
   if (!fs.existsSync(CONFIG)) {
     console.log(`Site online: desligado (falta ${CONFIG}).`);
     return;
   }
-  const { url, token } = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  const { url, token, miniaturas = true } = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
   const chamar = async (corpo) => {
     const r = await fetch(`${url.replace(/\/$/, '')}/api/ponte`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -27,7 +29,27 @@ export function iniciarPonte({ executar, retrato, ideiasLocais }) {
   };
 
   let ocupado = false, ultimoRetrato = 0, conectado = null;
-  const enviarRetrato = async () => { await chamar({ acao: 'estado', dados: retrato() }); ultimoRetrato = Date.now(); };
+  let ultimo = null;
+  const enviarRetrato = async () => { ultimo = retrato(); await chamar({ acao: 'estado', dados: ultimo }); ultimoRetrato = Date.now(); };
+
+  // Miniaturas: manda só as que o site ainda não tem, poucas por vez, sem atrapalhar os pedidos.
+  let noSite = null, mandando = false;
+  const falharam = new Set();
+  async function enviarMiniaturas() {
+    if (!miniaturas || !miniaturaOnline || mandando || !ultimo) return;
+    mandando = true;
+    try {
+      if (!noSite) noSite = new Set((await chamar({ acao: 'miniaturas-ids' })).ids);
+      const faltam = [...ultimo.midias, ...ultimo.entregas].map((x) => x.mini).filter((id) => id && !noSite.has(id) && !falharam.has(id));
+      for (const id of faltam.slice(0, 8)) {
+        let jpg = null;
+        try { jpg = miniaturaOnline(id); } catch {}
+        if (!jpg) { falharam.add(id); continue; }
+        await chamar({ acao: 'miniatura', id, jpg });
+        noSite.add(id);
+      }
+    } finally { mandando = false; }
+  }
   const sincronizarIdeias = async () => {
     const { ids } = await chamar({ acao: 'ideias-ids' });
     for (const i of ideiasLocais()) if (!ids.includes(i.id)) await chamar({ acao: 'ideia', ...i });
@@ -50,6 +72,8 @@ export function iniciarPonte({ executar, retrato, ideiasLocais }) {
           ? { estado: 'pronto', etapa: 'pronto', log: t.log.slice(-12), resultado: t.resultado ?? null }
           : { estado: 'erro', erro: t.erro, log: t.log.slice(-12) });
       } else {
+        // Pedido rápido (pastas, configuração): atualiza a lista antes de responder, para o site já ver a mudança.
+        await enviarRetrato().catch(() => {});
         await atualizar({ estado: 'pronto', etapa: 'pronto', resultado: r.resultado ?? null });
       }
     } catch (e) {
@@ -67,6 +91,7 @@ export function iniciarPonte({ executar, retrato, ideiasLocais }) {
         conectado = true;
         sincronizarIdeias().catch(() => {});
       }
+      enviarMiniaturas().catch((e) => console.log(`[online] miniaturas: ${e.message}`));
       if (!ocupado) {
         const { pedido } = await chamar({ acao: 'pegar' });
         if (pedido) { ocupado = true; atender(pedido).finally(() => { ocupado = false; }); }
