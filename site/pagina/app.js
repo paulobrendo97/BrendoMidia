@@ -347,11 +347,11 @@ async function irPara(caminho, modo) {
 }
 
 // ---------- envio de arquivos (do computador para editaveis/ ou musicas/) ----------
-function enviarArquivo(arquivo, pasta) {
+function enviarArquivo(arquivo, pasta, caixa = $('#envios')) {
   const linha = document.createElement('div');
   linha.className = 'envio';
   linha.innerHTML = `<span>${esc(arquivo.name)}</span><span class="pct">0%</span><div class="barra"><i></i></div>`;
-  $('#envios').append(linha);
+  caixa.append(linha);
   return new Promise((ok, falha) => {
     const x = new XMLHttpRequest();
     x.open('POST', `/api/enviar?pasta=${pasta}&nome=${encodeURIComponent(arquivo.name)}`);
@@ -369,10 +369,10 @@ function enviarArquivo(arquivo, pasta) {
     x.send(arquivo);
   });
 }
-async function enviarVarios(arquivos, pasta) {
+async function enviarVarios(arquivos, pasta, caixa) {
   const feitos = [];
   for (const f of arquivos) {
-    try { feitos.push(await enviarArquivo(f, pasta)); } catch (e) { aviso(`${f.name}: ${e.message}`, true); }
+    try { feitos.push(await enviarArquivo(f, pasta, caixa)); } catch (e) { aviso(`${f.name}: ${e.message}`, true); }
   }
   if (feitos.length) aviso(`${feitos.length} ${feitos.length > 1 ? 'arquivos enviados' : 'arquivo enviado'}`);
   return feitos;
@@ -837,8 +837,47 @@ $('#entregas').addEventListener('mouseover', (e) => {
   card.addEventListener('mouseleave', () => v.remove(), { once: true });
 });
 
-// ---------- comercial a partir de fotos ----------
-const comercial = { fotos: [], logo: null, ideias: [] };
+// ---------- comercial a partir de fotos e vídeos ----------
+const comercial = { fotos: [], logo: null, ideias: [] }; // "fotos" = fotos e vídeos
+const LIMITE_NUVEM = 50 * 1024 * 1024; // pelo celular, cada arquivo vai até 50 MB
+const ehVideo = (arquivo) => /^video\//.test(arquivo.type) || /\.(mp4|mov|m4v|webm|3gp|mkv)$/i.test(arquivo.name);
+
+// Miniatura de um vídeo que está no celular: pega um quadro e vira imagem.
+function quadroDoVideo(arquivo) {
+  return new Promise((ok) => {
+    let feito = false;
+    const fim = (url, dur) => { if (!feito) { feito = true; ok({ url, duracao: dur }); } };
+    const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: URL.createObjectURL(arquivo) });
+    v.addEventListener('loadeddata', () => { v.currentTime = Math.min(1, (v.duration || 3) / 3); }, { once: true });
+    v.addEventListener('seeked', () => {
+      try {
+        const k = Math.min(1, 360 / Math.max(v.videoWidth, v.videoHeight));
+        const c = Object.assign(document.createElement('canvas'), { width: Math.round(v.videoWidth * k), height: Math.round(v.videoHeight * k) });
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob((b) => fim(b ? URL.createObjectURL(b) : null, v.duration), 'image/jpeg', 0.8);
+      } catch { fim(null, v.duration); }
+    }, { once: true });
+    v.addEventListener('error', () => fim(null, null), { once: true });
+    setTimeout(() => fim(null, v.duration || null), 8000);
+  });
+}
+// Manda direto para o armazenamento online, mostrando a porcentagem (vídeo pode demorar no 4G).
+function subirParaNuvem(arquivo, url, linha) {
+  return new Promise((ok, falha) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    x.setRequestHeader('Content-Type', arquivo.type || 'application/octet-stream');
+    x.setRequestHeader('x-upsert', 'true');
+    x.upload.onprogress = (e) => {
+      const p = Math.round((100 * e.loaded) / e.total);
+      $('.pct', linha).textContent = `${p}%`;
+      $('i', linha).style.width = `${p}%`;
+    };
+    x.onload = () => (x.status < 300 ? ok() : falha(new Error(`não consegui enviar ${arquivo.name} (${x.status})`)));
+    x.onerror = () => falha(new Error(`não consegui enviar ${arquivo.name} (sem internet?)`));
+    x.send(arquivo);
+  });
+}
 $('#com-duracao').addEventListener('input', (e) => { $('#com-duracao-v').textContent = `${e.target.value} s`; });
 
 // Online, a foto vai do celular direto para o armazenamento (reduzida para no máximo 2000 px, em JPEG).
@@ -854,35 +893,79 @@ async function reduzirFoto(arquivo, manterPng = false) {
   } catch { return arquivo; }
 }
 async function enviarFotoComercial(arquivo, ehLogo) {
+  const video = !ehLogo && ehVideo(arquivo);
   if (!REMOTO) {
-    const [feito] = await enviarVarios([arquivo], 'comerciais');
-    return feito ? { arquivo: feito.arquivo, nome: feito.nome, url: urlArq(feito.arquivo) } : null;
+    const [feito] = await enviarVarios([arquivo], 'comerciais', $('#com-envios'));
+    if (!feito) return null;
+    return { arquivo: feito.arquivo, nome: feito.nome, tipo: feito.tipo, duracao: feito.duracao, url: feito.tipo === 'video' ? urlMini(feito.arquivo, Math.min(1, (feito.duracao || 3) / 3)) : urlArq(feito.arquivo) };
   }
-  const foto = await reduzirFoto(arquivo, ehLogo);
+  if (video && arquivo.size > LIMITE_NUVEM) {
+    aviso(`${arquivo.name} tem ${Math.round(arquivo.size / 1048576)} MB. Pelo celular o limite é 50 MB: mande um vídeo mais curto ou use "Vídeos do PC".`, true);
+    return null;
+  }
+  const envio = video ? arquivo : await reduzirFoto(arquivo, ehLogo);
   const linha = document.createElement('div');
   linha.className = 'envio';
-  linha.innerHTML = `<span>${esc(foto.name)}</span><span class="pct">enviando…</span><div class="barra"><i style="width:60%"></i></div>`;
+  linha.innerHTML = `<span>${esc(envio.name)}</span><span class="pct">0%</span><div class="barra"><i></i></div>`;
   $('#com-envios').append(linha);
   try {
-    const { caminho, url } = await apiDireta('/api/painel', { acao: 'enviar-url', nome: foto.name });
-    const r = await fetch(url, { method: 'PUT', headers: { 'Content-Type': foto.type || 'image/jpeg', 'x-upsert': 'true' }, body: foto });
-    if (!r.ok) throw new Error(`não consegui enviar ${foto.name} (${r.status})`);
-    const local = URL.createObjectURL(foto);
-    blobsComercial.set(caminho.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), local);
-    return { caminhoNuvem: caminho, nome: caminho.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), url: local };
+    const { caminho, url } = await apiDireta('/api/painel', { acao: 'enviar-url', nome: envio.name });
+    await subirParaNuvem(envio, url, linha);
+    const nome = caminho.split('/').pop().replace(/^[0-9a-f]{8}-/, '');
+    const q = video ? await quadroDoVideo(envio) : { url: URL.createObjectURL(envio) };
+    if (q.url) blobsComercial.set(nome, q.url);
+    return { caminhoNuvem: caminho, nome, tipo: video ? 'video' : 'foto', duracao: q.duracao, url: q.url };
   } catch (e) { aviso(e.message, true); return null; } finally { linha.remove(); }
 }
 function desenharFotosComercial() {
   $('#com-fotos').innerHTML = comercial.fotos.length || comercial.logo
     ? [...comercial.fotos.map((f, i) => ({ ...f, i })), ...(comercial.logo ? [{ ...comercial.logo, logo: true }] : [])].map((f) => `
-      <div class="com-foto ${f.logo ? 'eh-logo' : ''}">
-        <img src="${esc(f.url)}" alt="">
-        ${f.logo ? '<span class="selo selo-lima">logo</span>' : ''}
+      <div class="com-foto ${f.logo ? 'eh-logo' : ''}" title="${esc(f.nome)}">
+        <span class="sem-imagem">${icone(f.tipo === 'video' ? 'film' : 'folder')}</span>
+        ${f.url ? `<img src="${esc(f.url)}" alt="" data-some>` : ''}
+        ${f.logo ? '<span class="selo selo-lima">logo</span>' : f.tipo === 'video' ? `<span class="selo">${icone('play')}${f.duracao ? seg(f.duracao) : 'vídeo'}</span>` : ''}
         <button class="tirar" ${f.logo ? 'data-tirar-logo' : `data-tirar-foto="${f.i}"`} aria-label="Tirar ${esc(f.nome)}">${icone('x')}</button>
       </div>`).join('')
-    : `<div class="vazio" style="grid-column:1/-1">${icone('upload')}<p>Nenhuma foto ainda.</p></div>`;
+    : `<div class="vazio" style="grid-column:1/-1">${icone('upload')}<p>Nenhuma foto ou vídeo ainda.</p></div>`;
   $('#com-logo-rotulo').textContent = comercial.logo ? 'Trocar logo' : 'Logo (opcional)';
 }
+// Escolher entre os vídeos e fotos que já estão no PC (pastas do estúdio). Funciona também pelo celular.
+$('#com-do-pc').addEventListener('click', () => {
+  const lista = estado.midias.filter((m) => m.pasta !== 'musicas' && (m.tipo === 'video' || m.tipo === 'foto'));
+  if (!lista.length) return aviso(REMOTO ? 'Nenhum vídeo no PC ainda (ou o estúdio do PC está fechado).' : 'Nenhum vídeo no estúdio. Use "Buscar pasta no PC" na aba Criar vídeo.', true);
+  const marcados = new Set(comercial.fotos.filter((f) => f.arquivo).map((f) => f.arquivo));
+  abrirModal(`<div class="escolher-pc">
+    <h3>Vídeos e fotos do PC</h3>
+    <p class="dica">Toque para escolher (até 6 no total). Os arquivos continuam no PC.</p>
+    <div class="midias" id="pc-lista">${lista.map((m) => `
+      <button class="midia ${marcados.has(m.arquivo) ? 'escolhida' : ''}" data-arquivo="${esc(m.arquivo)}" type="button" title="${esc(m.nome)}">
+        <span class="sem-imagem">${icone(m.tipo === 'foto' ? 'folder' : 'film')}</span>${imgMidia(m) ? `<img src="${imgMidia(m)}" alt="" loading="lazy" data-some>` : ''}
+        <span class="marcar">${marcados.has(m.arquivo) ? icone('check') : ''}</span>
+        <span class="info"><span class="dur">${m.tipo === 'foto' ? 'Foto' : seg(m.duracao)}</span><span class="nome">${esc(nomeCurto(m.nome))}</span></span>
+      </button>`).join('')}</div>
+    <div class="nav-rodape"><p id="pc-conta"></p><button class="btn btn-primario btn-p" id="pc-usar">${icone('check')}Usar</button></div>
+  </div>`);
+  const contar = () => { $('#pc-conta').textContent = `${marcados.size} ${marcados.size === 1 ? 'escolhido' : 'escolhidos'}`; };
+  contar();
+  $('#pc-lista').onclick = (e) => {
+    const b = e.target.closest('.midia');
+    if (!b) return;
+    const a = b.dataset.arquivo;
+    const fora = comercial.fotos.filter((f) => !f.arquivo || !lista.some((m) => m.arquivo === f.arquivo)).length;
+    if (!marcados.has(a) && marcados.size + fora >= 6) return aviso('No máximo 6 fotos e vídeos no total', true);
+    marcados.has(a) ? marcados.delete(a) : marcados.add(a);
+    b.classList.toggle('escolhida', marcados.has(a));
+    $('.marcar', b).innerHTML = marcados.has(a) ? icone('check') : '';
+    contar();
+  };
+  $('#pc-usar').onclick = () => {
+    // Mantém o que veio de fora da lista (enviados agora) e troca os do PC pela nova escolha.
+    comercial.fotos = comercial.fotos.filter((f) => !f.arquivo || !lista.some((m) => m.arquivo === f.arquivo));
+    for (const m of lista.filter((x) => marcados.has(x.arquivo))) comercial.fotos.push({ arquivo: m.arquivo, nome: m.nome, tipo: m.tipo, duracao: m.duracao, url: imgMidia(m) });
+    $('#modal').close();
+    desenharFotosComercial();
+  };
+});
 $('#com-fotos').addEventListener('click', (e) => {
   const b = e.target.closest('.tirar');
   if (!b) return;
@@ -893,7 +976,7 @@ $('#com-fotos').addEventListener('click', (e) => {
 $('#com-enviar-fotos').addEventListener('change', async (e) => {
   const arqs = [...e.target.files].slice(0, Math.max(0, 6 - comercial.fotos.length));
   e.target.value = '';
-  if (!arqs.length) return aviso('Já tem 6 fotos. Tire alguma para pôr outra.', true);
+  if (!arqs.length) return aviso('Já tem 6 fotos e vídeos. Tire algum para pôr outro.', true);
   for (const a of arqs) { const f = await enviarFotoComercial(a, false); if (f) { comercial.fotos.push(f); desenharFotosComercial(); } }
 });
 $('#com-enviar-logo').addEventListener('change', async (e) => {
@@ -904,7 +987,7 @@ $('#com-enviar-logo').addEventListener('change', async (e) => {
   if (f) { comercial.logo = f; desenharFotosComercial(); }
 });
 $('#criar-comercial').addEventListener('click', async () => {
-  if (!comercial.fotos.length) return aviso('Mande pelo menos uma foto', true);
+  if (!comercial.fotos.length) return aviso('Mande pelo menos uma foto ou vídeo', true);
   const descricao = $('#com-descricao').value.trim();
   const campos = { empresa: $('#com-empresa').value.trim(), horarios: $('#com-horarios').value.trim(), valores: $('#com-valores').value.trim(), endereco: $('#com-endereco').value.trim(), contato: $('#com-contato').value.trim() };
   if (!descricao && !campos.empresa) return aviso('Escreva o que é o comercial (ou pelo menos o nome da empresa)', true);

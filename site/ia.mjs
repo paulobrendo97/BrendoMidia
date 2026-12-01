@@ -193,10 +193,11 @@ export async function pedirComercial({ fotos, logo, pedido }, aoLog) {
 
 Antes de responder:
 1. Leia a seção "Plano (JSON)" de agente-brendo/SKILL.md (formato do plano, estilos e posições de texto). Ignore o que é específico de academia.
-2. OBRIGATÓRIO: abra CADA foto abaixo com a ferramenta Read (e a logo, se houver) ANTES de escrever. Veja de verdade o produto/pessoa, as cores, o fundo e ONDE está no quadro: "foco"/"focoY" e o enquadramento dependem disso. Não escreva o plano sem ter aberto as fotos.
+2. OBRIGATÓRIO: abra CADA foto abaixo com a ferramenta Read (e a logo, se houver) e a FOLHA DE CONTATO de cada vídeo ANTES de escrever. Veja de verdade o produto/pessoa, as cores, o fundo e ONDE está no quadro: "foco"/"focoY", o enquadramento e os trechos dos vídeos dependem disso. Não escreva o plano sem ter aberto tudo.
 
-## Fotos
-${fotos.map((f) => `- ${f.arquivo}${f.tela ? ` — ${f.tela}` : ''}`).join('\n')}
+## Fotos e vídeos do cliente
+${fotos.filter((f) => f.tipo !== 'video').map((f) => `- ${f.arquivo} — foto${f.tela ? `, ${f.tela}` : ''}`).join('\n') || '- (nenhuma foto)'}
+${fotos.some((f) => f.tipo === 'video') ? descreverMidias(fotos.filter((f) => f.tipo === 'video')) : ''}
 ## Logo
 ${logo ? `- ${logo.arquivo}${logo.tela ? ` (${logo.tela})` : ''} — abra e veja as cores da marca` : '- não mandou: o nome da empresa vira a "logo" em texto grande (estilo titulo) no final.'}
 
@@ -215,28 +216,38 @@ ${pedido.extra ? `- Outros detalhes: ${pedido.extra}` : ''}
 - Estrutura: gancho forte em 0-2 s (melhor foto + frase curta) → produto em destaque → valores/ofertas → horários → endereço → final com logo/nome + chamada (CTA) + contato. Cada informação fica pelo menos 2 s na tela.
 - Textos curtos (até ~6 palavras por linha), *destaque* nas palavras-chave e no preço. Estilos: titulo (frase grande), rotulo (pequeno, ex.: "HORÁRIOS"), apoio (informação), cta (caixa colorida), legenda (caixa escura).
   Posições: topo | alto | centro | baixo | rodape. Nunca dois textos na mesma posição ao mesmo tempo; um rotulo fica logo acima do apoio (ex.: rotulo "alto" + apoio "centro").
-- Clipes: só as fotos acima (e a logo, se quiser uma cena final só com ela). Foto usa "duracao" (2-5 s), "zoom" [1, 1.12] ou [1.12, 1] e "foco"/"focoY" (0-1) onde está o produto. Pode repetir a mesma foto com zoom/foco diferentes para mostrar detalhes.
-- O vídeo é em pé (9:16). Em foto deitada ou quadrada, ponha no clipe "enquadramento": "preencher" (corta as laterais e enche a tela, centrado no "foco") na maioria das cenas; "desfocado" mostra a foto inteira com fundo borrado (no máximo 1 cena). Com "preencher", textos podem ficar em cima ou embaixo do produto, sem cobrir o produto.
-- "visual": {"look": "natural"} (ou "quente"/"dark" se combinar com a marca). "transicao": "fade" ou "flash". "audioOriginal": 0.
+- Clipes: só as fotos e vídeos acima (e a logo, se quiser uma cena final só com ela). Foto usa "duracao" (2-5 s), "zoom" [1, 1.12] ou [1.12, 1] e "foco"/"focoY" (0-1) onde está o produto. Pode repetir a mesma foto com zoom/foco diferentes para mostrar detalhes.
+- Vídeo usa trechos "inicio"/"fim" (segundos do arquivo original, dentro da duração) escolhidos olhando a folha de contato: os momentos mais bonitos e com o produto/pessoa bem visível. Pode usar vários trechos do mesmo vídeo; "velocidade" 0.5-0.8 deixa um momento bonito mais lento. Misture vídeo e foto se tiver os dois (vídeo dá vida, foto mostra o detalhe).
+- Som dos vídeos: se a pessoa FALA algo útil no vídeo (veja "fala transcrita"), mantenha o som ("audioOriginal": 1, música com "volume": 0.25) e ligue "legendas": {"fala": true, "posicao": "baixo", "maxPalavras": 3} (sem outros textos em "baixo"). Sem fala útil: "audioOriginal": 0 e a música manda.
+- O vídeo final é em pé (9:16). Em foto ou vídeo deitado/quadrado, ponha no clipe "enquadramento": "preencher" (corta as laterais e enche a tela, centrado no "foco") na maioria das cenas; "desfocado" mostra a imagem inteira com fundo borrado (no máximo 1 cena). Com "preencher", textos ficam em cima ou embaixo do produto, sem cobri-lo.
+- "visual": {"look": "natural"} (ou "quente"/"dark" se combinar com a marca). "transicao": "fade" ou "flash". "audioOriginal": 0 (salvo a regra da fala acima).
 - Cores da marca: "cores": {"destaque": "#RRGGBB", "caixaCta": "#RRGGBB", "textoCta": "#RRGGBB"} tiradas da logo/fotos; o textoCta precisa contrastar com a caixaCta.
 ${logo ? `- Logo por cima do vídeo: "imagens": [{"arquivo": "${logo.arquivo}", "posicao": "topo", "inicio": 0, "fim": <s>, "largura": 0.36}, {"arquivo": "${logo.arquivo}", "posicao": "centro", "inicio": <s>, "fim": <fim>, "largura": 0.6}] — pequena no começo e grande no final. Posições: topo | topo-esquerda | topo-direita | centro | baixo | rodape. Nenhum texto em cima da logo.` : ''}
 - Música: componha: "musica": {"compor": {"estilo": "edm|trap|phonk|dark", "bpm": <90-140>, "estrutura": "ibddqd", "semente": <1-99>}, "volume": 1} (estrutura só para edm).
 - Tempos dos textos e imagens são do vídeo FINAL (some as durações). Nada passa do fim.
 - "titulo": curto, minúsculo, com hífens (ex.: "comercial-rodasaroda").
 ${r.usar ? `- Runway LIGADO (limite ${Number(r.maxCreditos) || 200} créditos): anime as fotos principais pondo no clipe "duracao": 5 e "runway": {"tipo": "animar", "prompt": "<em inglês>", "duracao": 5, "modelo": "${r.modelo || 'gen4.5'}"} (sem "zoom" nesses clipes). gen4.5 ≈ 12 créditos/s; gen4_turbo ≈ 5/s.
-  Prompt em inglês: movimento de câmera (slow dolly-in, orbit, push-in), luz (studio lighting, moving reflections) e o que se move; termine com "keep the product exactly the same, no text, no logos". Some o custo e fique abaixo do limite (ex.: 3 cenas de 5 s em gen4.5 = 180 créditos).` : '- Runway desligado: NÃO use o campo "runway"; dê movimento às fotos com zoom e foco.'}
+  Prompt em inglês: movimento de câmera (slow dolly-in, orbit, push-in), luz (studio lighting, moving reflections) e o que se move; termine com "keep the product exactly the same, no text, no logos". Some o custo e fique abaixo do limite (ex.: 3 cenas de 5 s em gen4.5 = 180 créditos).
+  Trecho de vídeo (até 10 s): "runway": {"tipo": "melhorar"} deixa nítido um vídeo de celular/WhatsApp (~10 créditos/s); {"tipo": "editar", "prompt": "<em inglês>"} muda luz/clima/cenário mantendo o movimento (28 créditos/s, mínimo 56). Use só se valer a pena.` : '- Runway desligado: NÃO use o campo "runway"; dê movimento às fotos com zoom e foco.'}
 
 ## Resposta
 Responda APENAS com JSON válido, sem markdown e sem texto fora dele:
 ${FORMATO.replace('"capa": { "arquivo": "<caminho da mídia>", "tempo": <segundo NO ARQUIVO ORIGINAL do quadro da capa>,', '"capa": { "arquivo": "<foto da capa>", "tempo": 0,').replace('"legenda": "legenda do post (gancho na 1ª linha, pergunta para comentar, pedido para salvar)"', '"legenda": "legenda do post: gancho, as informações que o cliente deu (endereço, horários, contato) e chamada para ação"')}`;
-  // Confere se a IA abriu as fotos de verdade (o enquadramento depende disso).
+  // Confere se a IA abriu as fotos e as folhas de contato dos vídeos (o enquadramento e os trechos dependem disso).
   const abertas = new Set();
+  let folhas = 0;
   const ideia = extrairJson(await chamarClaude(prompt, {
     qualidade: pedido.qualidade,
-    aoLog: (l) => { for (const f of fotos) if (l.includes(f.arquivo)) abertas.add(f.arquivo); aoLog?.(l); },
+    aoLog: (l) => {
+      for (const f of fotos) if (l.includes(f.arquivo)) abertas.add(f.arquivo);
+      if (l.includes('folha de contato')) folhas++;
+      aoLog?.(l);
+    },
   }));
-  const naoVistas = fotos.filter((f) => !abertas.has(f.arquivo)).length;
-  if (naoVistas) aoLog?.(`atenção: a IA não abriu ${naoVistas} ${naoVistas > 1 ? 'fotos' : 'foto'}; confira o enquadramento na prévia`);
+  const fotosNaoVistas = fotos.filter((f) => f.tipo !== 'video' && !abertas.has(f.arquivo)).length;
+  const videosNaoVistos = Math.max(0, fotos.filter((f) => f.tipo === 'video').length - folhas);
+  const falta = [fotosNaoVistas ? `${fotosNaoVistas} ${fotosNaoVistas > 1 ? 'fotos' : 'foto'}` : '', videosNaoVistos ? `${videosNaoVistos} ${videosNaoVistos > 1 ? 'vídeos' : 'vídeo'}` : ''].filter(Boolean).join(' e ');
+  if (falta) aoLog?.(`atenção: a IA não abriu ${falta}; confira a prévia`);
   return ideia;
 }
 

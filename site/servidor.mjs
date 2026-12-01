@@ -425,7 +425,9 @@ function receberArquivo(req, pastaNome, nomeOriginal) {
   const ext = path.extname(nomeOriginal).toLowerCase();
   const base = path.basename(nomeOriginal, ext).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().slice(0, 80) || 'arquivo';
   if (tipoDe(`x${ext}`) === 'desconhecido') throw new Erro(415, `Formato ${ext || '(sem extensão)'} não aceito.`);
-  if (pastaNome === 'comerciais' && (tipoDe(`x${ext}`) !== 'foto' || ['.heic', '.avif', '.tif', '.tiff'].includes(ext))) throw new Erro(415, 'Para o comercial, mande foto em JPG, PNG ou WEBP.');
+  if (pastaNome === 'comerciais' && !(['video'].includes(tipoDe(`x${ext}`)) || (tipoDe(`x${ext}`) === 'foto' && !['.heic', '.avif', '.tif', '.tiff'].includes(ext)))) {
+    throw new Erro(415, 'Para o comercial, mande foto (JPG, PNG, WEBP) ou vídeo (MP4, MOV).');
+  }
   fs.mkdirSync(dir, { recursive: true });
   let destino = path.join(dir, base + ext);
   for (let n = 2; fs.existsSync(destino); n++) destino = path.join(dir, `${base} (${n})${ext}`);
@@ -526,19 +528,29 @@ const rotas = {
   },
   // Comercial a partir de fotos (produto, pessoa, loja) + descrição: a IA monta o roteiro, o Runway anima as fotos (opcional).
   'POST /api/comercial': async (_, b) => {
-    if (!b.fotos?.length) throw new Erro(400, 'Mande pelo menos uma foto.');
-    const fotos = b.fotos.map((f) => {
+    // "fotos" traz fotos e vídeos (enviados agora ou escolhidos entre os vídeos do PC).
+    const lista = [...(b.fotos || []), ...(b.midias || [])].filter(Boolean);
+    if (!lista.length) throw new Erro(400, 'Mande pelo menos uma foto ou vídeo.');
+    const fotos = [...new Set(lista.map((f) => {
       const abs = dentro(f, MIDIA_PLANO);
-      if (!fs.existsSync(abs) || tipoDe(abs) !== 'foto') throw new Erro(400, `A foto ${path.basename(abs)} não foi encontrada.`);
+      if (!fs.existsSync(abs) || !['foto', 'video'].includes(tipoDe(abs))) throw new Erro(400, `O arquivo ${path.basename(abs)} não foi encontrado.`);
       return rel(abs);
-    });
+    }))];
     const logo = b.logo ? rel(dentro(b.logo, MIDIA_PLANO)) : null;
     if (logo && !fs.existsSync(path.resolve(RAIZ, logo))) throw new Erro(400, 'A logo não foi encontrada.');
     return novaTarefa('comercial', async (etapa) => {
       const usarRunway = !!b.runway?.usar && !!chaveRunway();
       if (b.runway?.usar && !usarRunway) etapa('Runway pedido, mas a chave não está configurada: as fotos vão ganhar movimento com zoom (sem IA)');
       const infos = [...fotos, ...(logo ? [logo] : [])].map((f) => ({ ...infoMidia(path.resolve(RAIZ, f)), arquivo: f }));
-      etapa(`a IA está olhando as fotos e escrevendo o comercial (~1-3 min)`);
+      // Vídeos: folha de contato (para a IA ver cada momento) e a fala, se tiver som.
+      for (const m of infos.slice(0, fotos.length)) {
+        if (m.tipo !== 'video') continue;
+        m.analise = await analisar(m.arquivo, etapa);
+        if (m.audio) {
+          try { m.fala = (await transcrever(m.arquivo, etapa)).texto || null; } catch (e) { etapa(`não consegui ouvir a fala de ${m.nome}: ${e.message}`); }
+        }
+      }
+      etapa(`a IA está olhando ${infos.some((m) => m.tipo === 'video') ? 'as fotos e os vídeos' : 'as fotos'} e escrevendo o comercial (~1-3 min)`);
       const ideia = custoRunway(validarIdeia(await pedirComercial({ fotos: infos.slice(0, fotos.length), logo: logo ? infos.at(-1) : null, pedido: { ...b, runway: { ...b.runway, usar: usarRunway } } }, (l) => etapa(l)), infoSegura), { ...b.runway, usar: usarRunway });
       const id = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 4)}`;
       fs.mkdirSync(IDEIAS, { recursive: true });
@@ -621,7 +633,7 @@ async function executarPedido(tipo, dados) {
     return { resultado: await subirVideoCompleto(e) };
   }
   if (tipo === 'comercial') {
-    // Fotos mandadas pelo celular: chegam pelo armazenamento online e ficam em comerciais/arquivos no PC.
+    // Fotos e vídeos mandados pelo celular: chegam pelo armazenamento online e ficam em comerciais/arquivos no PC.
     const trazer = async (f) => {
       if (!f?.caminho) return null;
       fs.mkdirSync(COMERCIAIS, { recursive: true });

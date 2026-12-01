@@ -157,12 +157,13 @@
     <section class="painel" id="aba-comercial" role="tabpanel" hidden>
       <div class="grade-criar">
         <div class="bloco">
-          <h2><span class="num">1</span>Fotos e logo</h2>
-          <p class="dica">Mande a foto do produto, da pessoa ou da loja (até 6). A IA olha as fotos e monta um comercial com elas.</p>
-          <div class="com-fotos" id="com-fotos" aria-label="Fotos do comercial"></div>
+          <h2><span class="num">1</span>Fotos, vídeos e logo</h2>
+          <p class="dica">Mande fotos ou vídeos do produto, da pessoa ou da loja (até 6). A IA olha tudo, escolhe os melhores momentos dos vídeos e monta o comercial.</p>
+          <div class="com-fotos" id="com-fotos" aria-label="Fotos e vídeos do comercial"></div>
           <div class="acoes-linha" style="margin-top:12px">
-            <label class="btn btn-claro btn-p"><svg><use href="#i-upload"/></svg>Adicionar fotos
-              <input type="file" id="com-enviar-fotos" accept="image/*" multiple hidden></label>
+            <label class="btn btn-claro btn-p"><svg><use href="#i-upload"/></svg>Enviar foto ou vídeo
+              <input type="file" id="com-enviar-fotos" accept="image/*,video/*" multiple hidden></label>
+            <button class="btn btn-fantasma btn-p" id="com-do-pc" type="button"><svg><use href="#i-film"/></svg>Vídeos do PC</button>
             <label class="btn btn-fantasma btn-p"><svg><use href="#i-plus"/></svg><span id="com-logo-rotulo">Logo (opcional)</span>
               <input type="file" id="com-enviar-logo" accept="image/*" hidden></label>
           </div>

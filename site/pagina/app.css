@@ -434,3 +434,15 @@ a.btn { text-decoration: none; }
   .remoto .modal-entrega { grid-template-columns: 1fr; }
   .previa-nuvem { margin: 0 auto; }
 }
+
+/* comercial com vídeo */
+.com-foto img { position: absolute; inset: 0; }
+.com-foto .selo { display: inline-flex; align-items: center; gap: 3px; z-index: 1; }
+.com-foto .selo svg { width: 10px; height: 10px; fill: currentColor; stroke: none; }
+.com-foto .tirar { z-index: 2; }
+.escolher-pc { width: min(760px, calc(100vw - 72px)); }
+.escolher-pc h3 { margin: 0 40px 6px 0; }
+.escolher-pc .midias { max-height: min(56vh, 520px); }
+.escolher-pc .midia { cursor: pointer; font: inherit; color: inherit; }
+.escolher-pc .midia .marcar svg { width: 14px; height: 14px; color: #0b0b0b; stroke-width: 3; }
+@media (max-width: 640px) { .escolher-pc { width: calc(100vw - 72px); } .escolher-pc .midias { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }

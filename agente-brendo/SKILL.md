@@ -134,7 +134,7 @@ Estilos de texto: `titulo` (Anton, grande, caixa alta), `rotulo` (pequeno, espa�
 - `"runway": {"tipo": "animar" | "editar" | "melhorar", "prompt": "<inglês>", "duracao": 5, "modelo": "gen4.5"}` no clipe — antes de montar, o estúdio manda a cena para o Runway (`lib/runway.mjs`): animar = foto/quadro vira vídeo com movimento; editar = muda luz/clima/cenário de um trecho de até 10 s (aleph2); melhorar = upscale de vídeo do WhatsApp. Só roda com o Runway ligado no pedido e dentro do limite de créditos; cena já gerada fica em `runway/cache/` e não paga de novo. Prompt concreto (câmera, luz, o que se move) terminando com "keep the person/product exactly the same, no text, no logos".
 
 ## Comercial com foto (aba Comercial do site)
-O Brendo manda foto(s) de um produto/pessoa/loja, a logo (opcional) e a descrição do negócio (empresa, valores, horários, endereço, contato). A IA abre as fotos, escreve um comercial de 10–40 s (gancho → produto → ofertas → horários → endereço → logo + CTA) e o estúdio monta prévia + projeto no CapCut. Nunca inventar preço, horário, endereço ou contato que ele não deu. Fotos ficam em `comerciais/arquivos/` (fora do Git).
+O Brendo manda fotos e/ou vídeos (enviados agora, pelo PC ou celular, ou escolhidos entre os vídeos do PC) de um produto/pessoa/loja, a logo (opcional) e a descrição do negócio (empresa, valores, horários, endereço, contato). A IA abre as fotos, escreve um comercial de 10–40 s (gancho → produto → ofertas → horários → endereço → logo + CTA) e o estúdio monta prévia + projeto no CapCut. Nunca inventar preço, horário, endereço ou contato que ele não deu. Fotos ficam em `comerciais/arquivos/` (fora do Git).
 
 ## Aprender com o Brendo
 

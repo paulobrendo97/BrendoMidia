@@ -4,7 +4,7 @@
 // GET  ?acao=ideia&id=     → ideias salvas
 // GET  ?acao=miniatura&id= → imagem pequena de um vídeo (enviada pelo PC)
 // GET  ?acao=arquivo&caminho=previas/...|videos/...[&baixar=nome.mp4] → link temporário para ver/baixar
-// POST {acao:'enviar-url', nome} → link para mandar uma foto do celular (comercial)
+// POST {acao:'enviar-url', nome} → link para mandar uma foto ou vídeo do celular (comercial, até 50 MB)
 // POST {tipo, dados}       → novo pedido para o PC executar
 import { randomUUID } from 'node:crypto';
 import { db, lerCorpo, responder, caminhoValido, urlEnvio, urlLeitura } from './_db.js';
@@ -53,7 +53,7 @@ export default async function handler(req, res) {
       const b = await lerCorpo(req);
       if (b.acao === 'enviar-url') {
         const nome = String(b.nome || 'foto.jpg').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\-. ()]/g, '_').slice(-60);
-        if (!/\.(jpe?g|png|webp)$/i.test(nome)) return responder(res, 400, { erro: 'Mande foto em JPG, PNG ou WEBP.' });
+        if (!/\.(jpe?g|png|webp|mp4|mov|m4v|webm)$/i.test(nome)) return responder(res, 400, { erro: 'Mande foto (JPG, PNG, WEBP) ou vídeo (MP4, MOV).' });
         const caminho = `envios/${randomUUID().slice(0, 8)}-${nome}`;
         return responder(res, 200, { caminho, url: await urlEnvio(caminho) });
       }
