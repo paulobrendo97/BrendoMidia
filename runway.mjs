@@ -1,21 +1,9 @@
 #!/usr/bin/env node
 // Runway no estúdio do Brendo: gera e melhora mídia com IA (gasta créditos — 1 crédito = US$ 0,01).
-// Sem --sim, só mostra o que faria e a estimativa de custo.
-import fs from 'node:fs';
-import os from 'node:os';
+// Sem --sim, só mostra o que faria e a estimativa de custo. As funções ficam em lib/runway.mjs (o site usa as mesmas).
 import path from 'node:path';
-import RunwayML, { TaskFailedError } from '@runwayml/sdk';
-import { RAIZ, ff, sondar, num } from './lib/midia.mjs';
-
-const PASTA = path.join(RAIZ, 'runway');
-const LOG = path.join(PASTA, 'registro.jsonl');
-
-// Créditos por segundo (vídeo/música) ou por imagem — tabela oficial de nov/2026. Confirme em dev.runwayml.com.
-const PRECO = {
-  'gen4_turbo': { s: 5 }, 'gen4.5': { s: 12 }, 'seedance2_fast': { s: 24, min: 44 }, 'veo3.1_fast': { s: 10 },
-  'kling3.0_pro': { s: 12 }, 'aleph2': { s: 28, min: 56 },
-  'gen4_image_turbo': { img: 2 }, 'gen4_image': { img: 8 },
-};
+import { RAIZ, sondar, num } from './lib/midia.mjs';
+import { cliente, chaveRunway, SEM_CHAVE, estimar, preparar, enviar, executar as executarTarefa, saldo } from './lib/runway.mjs';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -27,76 +15,11 @@ const tem = (n) => args.includes(`--${n}`);
 const posicional = args.slice(1).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && arr[i - 1].startsWith('--') && !['--sim', '--instrumental', '--com-voz'].includes(arr[i - 1])));
 
 function exigirChave() {
-  if (process.env.RUNWAYML_API_SECRET) return;
-  console.error(`A chave do Runway não está configurada neste computador.
-1. Crie a chave em https://dev.runwayml.com (API Keys) e compre créditos.
-2. No PowerShell rode (troque pela sua chave, não cole ela em chat):
-     [Environment]::SetEnvironmentVariable('RUNWAYML_API_SECRET', 'SUA_CHAVE', 'User')
-3. Feche e abra o terminal/VS Code de novo.`);
+  if (chaveRunway()) return;
+  console.error(SEM_CHAVE);
   process.exit(2);
 }
-
-function estimar(modelo, segundos = 1) {
-  const p = PRECO[modelo];
-  if (!p) return null;
-  if (p.img) return p.img;
-  return Math.max(p.min ?? 0, Math.ceil(p.s * segundos));
-}
-
-function preparar(entrada, { quadro, inicio, fim, largura = 720 } = {}) {
-  const arq = path.resolve(fs.existsSync(entrada) ? entrada : path.join(RAIZ, entrada));
-  if (!fs.existsSync(arq)) throw new Error(`Arquivo não encontrado: ${entrada}`);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runway-'));
-  if (quadro !== undefined) {
-    const out = path.join(tmp, 'quadro.jpg');
-    ff(['-ss', num(quadro), '-i', arq, '-frames:v', '1', '-vf', `scale=${largura}:-2:flags=lanczos`, '-q:v', '2', out]);
-    return out;
-  }
-  if (inicio !== undefined || fim !== undefined) {
-    const out = path.join(tmp, 'trecho.mp4');
-    const i = Number(inicio ?? 0), f = Number(fim ?? sondar(arq).duracao);
-    ff(['-ss', num(i), '-i', arq, '-t', num(f - i), '-vf', `scale=${largura}:-2:flags=lanczos`, '-c:v', 'libx264', '-crf', '16', '-preset', 'fast', '-c:a', 'aac', out]);
-    return out;
-  }
-  return arq;
-}
-
-async function enviar(client, arquivo) {
-  const r = await client.uploads.createEphemeral({ file: fs.createReadStream(arquivo) });
-  return r.uri;
-}
-
-async function executar(client, criar, { maxCreditos, nome }) {
-  const tarefa = await criar();
-  const custo = tarefa.estimatedCost?.credits;
-  console.error(`Tarefa ${tarefa.id} criada — custo estimado pelo Runway: ${custo ?? '?'} créditos.`);
-  if (custo !== undefined && custo > maxCreditos) {
-    await client.tasks.delete(tarefa.id).catch(() => {});
-    throw new Error(`Cancelada: custaria ${custo} créditos, acima do limite --max-creditos ${maxCreditos}.`);
-  }
-  let saida;
-  try {
-    saida = await tarefa.waitForTaskOutput({ timeout: 15 * 60 * 1000 });
-  } catch (e) {
-    if (e instanceof TaskFailedError) throw new Error(`O Runway recusou/falhou: ${e.taskDetails?.failure ?? ''} ${e.taskDetails?.failureCode ?? ''}`);
-    throw e;
-  }
-  fs.mkdirSync(PASTA, { recursive: true });
-  const arquivos = [];
-  for (const [i, url] of (saida.output || []).entries()) {
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`Falha ao baixar o resultado (${resp.status}).`);
-    const tipo = resp.headers.get('content-type') || '';
-    const ext = tipo.includes('mp4') ? '.mp4' : tipo.includes('png') ? '.png' : tipo.includes('jpeg') ? '.jpg' : tipo.includes('webp') ? '.webp'
-      : tipo.includes('mpeg') ? '.mp3' : tipo.includes('wav') ? '.wav' : path.extname(new URL(url).pathname) || '.bin';
-    const destino = path.join(PASTA, `${new Date().toISOString().slice(0, 10)}-${nome}-${tarefa.id.slice(0, 8)}${i ? '-' + i : ''}${ext}`);
-    fs.writeFileSync(destino, Buffer.from(await resp.arrayBuffer()));
-    arquivos.push(path.relative(RAIZ, destino).replaceAll('\\', '/'));
-  }
-  const registro = { data: new Date().toISOString(), comando: cmd, tarefa: tarefa.id, creditos: saida.cost?.credits ?? custo, arquivos };
-  fs.appendFileSync(LOG, JSON.stringify(registro) + '\n');
-  return registro;
-}
+const executar = (client, criar, o) => executarTarefa(client, criar, { ...o, comando: cmd, aoLog: (l) => console.error(l) });
 
 function ajuda() {
   console.log(`Runway no estúdio (gasta créditos; sem --sim só mostra a estimativa)
@@ -115,14 +38,13 @@ Os arquivos gerados ficam em runway/ e o gasto em runway/registro.jsonl.`);
 async function main() {
   if (!cmd || cmd === 'ajuda') return ajuda();
   exigirChave();
-  const client = new RunwayML({ maxRetries: 2, timeout: 120000 });
+  const client = cliente();
   const sim = tem('sim');
   const maxCreditos = Number(opc('max-creditos', 150));
   const prompt = opc('prompt');
 
   if (cmd === 'saldo') {
-    const org = await client.organization.retrieve();
-    console.log(JSON.stringify({ creditos: org.creditBalance, dolares: +(org.creditBalance / 100).toFixed(2), limiteMensal: org.tier?.maxMonthlyCreditSpend }, null, 2));
+    console.log(JSON.stringify(await saldo(), null, 2));
     return;
   }
   if (cmd === 'tarefa') {

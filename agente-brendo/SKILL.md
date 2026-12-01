@@ -127,6 +127,15 @@ Estilos de texto: `titulo` (Anton, grande, caixa alta), `rotulo` (pequeno, espa�
 - Fala no vídeo: `ferramentas\VectCutAPI\venv\Scripts\python.exe transcrever.py editaveis/x.mp4` grava `.analise/<hash12>/transcricao.json` (tempo de cada palavra). Com `"legendas": {"fala": true}` no plano, o estúdio leva as palavras de cada corte para o tempo do vídeo final (considera velocidade), mostra em blocos de `maxPalavras` com a palavra falada em destaque e o `capcut.py` cria uma faixa de legenda editável no CapCut. Com fala, use `audioOriginal` 0,8–1 e música baixa (`volume` ≈ 0,3); não ponha outros textos em `baixo`.
 - No CapCut, `entrada` vira efeito: flash → White Flash, flash-zoom → White Flash + Mini Zoom, zoom → Mini Zoom, tremor → Shake, preto → Black Flash. O pulso na batida não existe no CapCut (só na prévia).
 
+## Campos extras do plano (comercial e Runway)
+- `"enquadramento"` também vale por clipe: `"preencher"` corta e enche a tela centrado em `foco`/`focoY` (use em foto deitada num Reel em pé); `"desfocado"` mostra a mídia inteira com fundo borrado. O CapCut recebe o mesmo enquadramento.
+- `"imagens": [{"arquivo": "comerciais/arquivos/logo.png", "posicao": "topo", "inicio": 0, "fim": 3, "largura": 0.36}]` — imagem por cima do vídeo (logo, selo), com fade. Posições: topo | topo-esquerda | topo-direita | centro | baixo | rodape. Vira faixa de imagem no CapCut.
+- `"cores": {"destaque": "#RRGGBB", "caixaCta": "#RRGGBB", "textoCta": "#RRGGBB"}` — troca as cores da marca só neste vídeo (comercial de outra empresa).
+- `"runway": {"tipo": "animar" | "editar" | "melhorar", "prompt": "<inglês>", "duracao": 5, "modelo": "gen4.5"}` no clipe — antes de montar, o estúdio manda a cena para o Runway (`lib/runway.mjs`): animar = foto/quadro vira vídeo com movimento; editar = muda luz/clima/cenário de um trecho de até 10 s (aleph2); melhorar = upscale de vídeo do WhatsApp. Só roda com o Runway ligado no pedido e dentro do limite de créditos; cena já gerada fica em `runway/cache/` e não paga de novo. Prompt concreto (câmera, luz, o que se move) terminando com "keep the person/product exactly the same, no text, no logos".
+
+## Comercial com foto (aba Comercial do site)
+O Brendo manda foto(s) de um produto/pessoa/loja, a logo (opcional) e a descrição do negócio (empresa, valores, horários, endereço, contato). A IA abre as fotos, escreve um comercial de 10–40 s (gancho → produto → ofertas → horários → endereço → logo + CTA) e o estúdio monta prévia + projeto no CapCut. Nunca inventar preço, horário, endereço ou contato que ele não deu. Fotos ficam em `comerciais/arquivos/` (fora do Git).
+
 ## Aprender com o Brendo
 
 Quando ele comentar uma entrega (gostou, não gostou, pediu mudança), registre em `estilo.md` uma linha com a data e o aprendizado concreto ("2026-11-28: prefere legenda menor", "não usar look pb"). Leia `estilo.md` antes de cada edição. Se um padrão se repetir, atualize `marca.json`.
@@ -135,6 +144,6 @@ Quando ele comentar uma entrega (gostou, não gostou, pediu mudança), registre 
 
 - Nunca altere, mova ou apague nada em `editaveis/` — os originais são do Brendo.
 - Nunca publique no Instagram; o Brendo publica.
-- Mídia só sai do computador via Runway, e só com OK dele para aquele uso.
+- Mídia só sai do computador via Runway (com o Runway ligado por ele no pedido) ou pelo site online dele: miniaturas e prévias pequenas dos vídeos montados, e o vídeo pronto completo só quando ele aperta "Baixar" (armazenamento privado, apagado em 2 dias). Os originais nunca sobem.
 - Não diga que está pronto sem ter olhado `previa.jpg` e `capa.jpg` e sem `avisos` pendentes não explicados.
 - Formato desconhecido no `listar` (aviso "formato a verificar"): confira com `ffprobe` o que é antes de descartar.

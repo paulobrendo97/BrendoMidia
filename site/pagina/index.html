@@ -15,6 +15,7 @@
     <div class="marca"><span class="marca-a">Estúdio</span><span class="marca-barra">/</span><span class="marca-b">Brendo</span></div>
     <nav class="abas" role="tablist" aria-label="Seções">
       <button role="tab" class="aba ativa" data-aba="criar" aria-selected="true"><svg><use href="#i-sparkles"/></svg>Criar vídeo</button>
+      <button role="tab" class="aba" data-aba="comercial" aria-selected="false"><svg><use href="#i-loja"/></svg>Comercial</button>
       <button role="tab" class="aba" data-aba="legendas" aria-selected="false"><svg><use href="#i-captions"/></svg>Legendas</button>
       <button role="tab" class="aba" data-aba="entregas" aria-selected="false"><svg><use href="#i-film"/></svg>Entregas</button>
     </nav>
@@ -109,6 +110,18 @@
               </div>
               <label class="troca"><input type="checkbox" id="legendas-fala"><span></span>Legenda da fala no vídeo</label>
               <label class="troca"><input type="checkbox" id="textos-tela" checked><span></span>Textos na tela</label>
+              <div class="det-largo runway-op" data-runway="criar">
+                <label class="troca"><input type="checkbox" class="usar-runway"><span></span>Melhorar cenas com o Runway <small class="selo">IA paga</small></label>
+                <div class="runway-detalhe" hidden>
+                  <p class="dica">A IA escolhe as cenas que valem a pena (animar foto, mudar luz/clima, deixar nítido) e o CapCut recebe as cenas já melhoradas.</p>
+                  <label class="rotulo">Gastar no máximo por vídeo</label>
+                  <select class="runway-max" aria-label="Limite de créditos do Runway">
+                    <option value="100">100 créditos (US$ 1)</option><option value="200" selected>200 créditos (US$ 2)</option>
+                    <option value="400">400 créditos (US$ 4)</option><option value="800">800 créditos (US$ 8)</option>
+                  </select>
+                  <p class="dica runway-saldo"></p>
+                </div>
+              </div>
               <div class="det-largo">
                 <span class="rotulo">IA</span>
                 <div class="seg seg-ia" role="radiogroup" aria-label="Qualidade da IA">
@@ -137,6 +150,79 @@
         </div>
         <div class="opiniao-geral" id="opiniao-geral" hidden></div>
         <div class="ideias" id="ideias"></div>
+      </div>
+    </section>
+
+    <!-- ============ COMERCIAL ============ -->
+    <section class="painel" id="aba-comercial" role="tabpanel" hidden>
+      <div class="grade-criar">
+        <div class="bloco">
+          <h2><span class="num">1</span>Fotos e logo</h2>
+          <p class="dica">Mande a foto do produto, da pessoa ou da loja (até 6). A IA olha as fotos e monta um comercial com elas.</p>
+          <div class="com-fotos" id="com-fotos" aria-label="Fotos do comercial"></div>
+          <div class="acoes-linha" style="margin-top:12px">
+            <label class="btn btn-claro btn-p"><svg><use href="#i-upload"/></svg>Adicionar fotos
+              <input type="file" id="com-enviar-fotos" accept="image/*" multiple hidden></label>
+            <label class="btn btn-fantasma btn-p"><svg><use href="#i-plus"/></svg><span id="com-logo-rotulo">Logo (opcional)</span>
+              <input type="file" id="com-enviar-logo" accept="image/*" hidden></label>
+          </div>
+          <div class="envios" id="com-envios"></div>
+        </div>
+
+        <div class="bloco">
+          <h2><span class="num">2</span>Descreva o comercial</h2>
+          <label class="rotulo" for="com-descricao">O que é e o que quer mostrar</label>
+          <textarea id="com-descricao" rows="3" placeholder="Ex.: Comercial da RodasARoda, loja de rodas e pneus. Mostrar a roda aro 17 cromada, clima moderno e chamar para o WhatsApp."></textarea>
+          <p class="dica" style="margin-top:8px">Preencha só o que tiver. A IA não inventa preço, horário nem endereço.</p>
+          <div class="det-grade com-campos">
+            <div><label class="rotulo" for="com-empresa">Empresa</label><input type="text" id="com-empresa" placeholder="RodasARoda"></div>
+            <div><label class="rotulo" for="com-contato">WhatsApp / Instagram</label><input type="text" id="com-contato" placeholder="(71) 99999-9999 · @rodasaroda"></div>
+            <div class="det-largo"><label class="rotulo" for="com-valores">Valores e ofertas</label><input type="text" id="com-valores" placeholder="Jogo aro 17 a partir de R$ 1.890 · 10x sem juros"></div>
+            <div class="det-largo"><label class="rotulo" for="com-horarios">Horários</label><input type="text" id="com-horarios" placeholder="Seg a sex 8h às 18h · Sáb 8h às 13h"></div>
+            <div class="det-largo"><label class="rotulo" for="com-endereco">Endereço</label><input type="text" id="com-endereco" placeholder="Av. Exemplo, 123, Centro, Camaçari"></div>
+            <div>
+              <label class="rotulo" for="com-duracao">Duração <output id="com-duracao-v">20 s</output></label>
+              <input type="range" id="com-duracao" min="10" max="40" value="20">
+            </div>
+            <div>
+              <span class="rotulo">Estilo</span>
+              <div class="seg seg-com-estilo" role="radiogroup" aria-label="Estilo do comercial">
+                <button class="ativo" data-v="moderno" role="radio" aria-checked="true">Moderno</button>
+                <button data-v="premium, elegante" role="radio" aria-checked="false">Premium</button>
+                <button data-v="oferta, popular e chamativo" role="radio" aria-checked="false">Oferta</button>
+              </div>
+            </div>
+            <div class="det-largo runway-op" data-runway="comercial">
+              <label class="troca"><input type="checkbox" class="usar-runway"><span></span>Animar as fotos com o Runway <small class="selo">IA paga</small></label>
+              <div class="runway-detalhe" hidden>
+                <p class="dica">Sem o Runway as fotos ganham movimento com zoom. Com ele, a foto vira vídeo de verdade (câmera andando, luz e reflexos). Cada cena de 5 s custa uns 60 créditos (US$ 0,60) no modo Melhor ou 25 no Econômico.</p>
+                <div class="seg seg-runway-modelo" role="radiogroup" aria-label="Qualidade do Runway">
+                  <button class="ativo" data-v="gen4.5" role="radio" aria-checked="true">Melhor</button>
+                  <button data-v="gen4_turbo" role="radio" aria-checked="false">Econômico</button>
+                </div>
+                <label class="rotulo">Gastar no máximo</label>
+                <select class="runway-max" aria-label="Limite de créditos do Runway">
+                  <option value="100">100 créditos (US$ 1)</option><option value="200" selected>200 créditos (US$ 2)</option>
+                  <option value="400">400 créditos (US$ 4)</option>
+                </select>
+                <p class="dica runway-saldo"></p>
+              </div>
+            </div>
+            <div class="det-largo">
+              <span class="rotulo">IA</span>
+              <div class="seg seg-com-ia" role="radiogroup" aria-label="Qualidade da IA">
+                <button class="ativo" data-v="rapida" role="radio" aria-checked="true">Rápida</button>
+                <button data-v="caprichada" role="radio" aria-checked="false">Caprichada</button>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-primario btn-g" id="criar-comercial"><svg><use href="#i-sparkles"/></svg>Criar comercial</button>
+          <div class="progresso" id="prog-comercial" hidden></div>
+        </div>
+      </div>
+      <div class="bloco" id="bloco-comercial" hidden>
+        <div class="bloco-topo"><h2><span class="num">3</span>Seu comercial</h2></div>
+        <div id="com-resultado"></div>
       </div>
     </section>
 
@@ -241,6 +327,7 @@
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
       <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></symbol>
+      <symbol id="i-loja" viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/></symbol>
       <symbol id="i-voltar" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
       <symbol id="i-disco" viewBox="0 0 24 24"><path d="M22 12H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM6 16h.01M10 16h.01"/></symbol>
       <symbol id="i-busca" viewBox="0 0 24 24"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35"/></symbol>

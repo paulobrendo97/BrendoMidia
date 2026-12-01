@@ -4,7 +4,8 @@
 // {acao:'atualizar', id, campos}    → etapa/log/estado/resultado/erro de um pedido
 // {acao:'ideia', id, data, pedido, resposta} → guarda um conjunto de ideias
 // {acao:'ideias-ids'}               → ids de ideias já guardadas
-import { db, lerCorpo, responder, igual } from './_db.js';
+// {acao:'upload-url'|'download-url', caminho} → link temporário do armazenamento · {acao:'limpar'} apaga o que venceu
+import { db, lerCorpo, responder, igual, caminhoValido, urlEnvio, urlLeitura, limparVelhos } from './_db.js';
 
 const uuid = (s) => /^[0-9a-f-]{36}$/.test(String(s || ''));
 
@@ -42,6 +43,20 @@ export default async function handler(req, res) {
     if (b.acao === 'ideia') {
       await db('brendo_ideias', { metodo: 'POST', corpo: { id: String(b.id), data: b.data || agora, pedido: b.pedido ?? null, resposta: b.resposta ?? null }, prefer: 'resolution=merge-duplicates' });
       return responder(res, 200, { ok: true });
+    }
+    if (b.acao === 'upload-url') {
+      // O PC manda prévias e vídeos para baixar.
+      if (!caminhoValido(b.caminho, ['previas', 'videos'])) return responder(res, 400, { erro: 'Caminho inválido.' });
+      return responder(res, 200, { url: await urlEnvio(b.caminho) });
+    }
+    if (b.acao === 'download-url') {
+      // O PC pega as fotos que o Brendo mandou pelo celular.
+      if (!caminhoValido(b.caminho, ['envios'])) return responder(res, 400, { erro: 'Caminho inválido.' });
+      return responder(res, 200, { url: await urlLeitura(b.caminho, { segundos: 600 }) });
+    }
+    if (b.acao === 'limpar') {
+      const apagados = (await limparVelhos('videos', 48)) + (await limparVelhos('envios', 48)) + (await limparVelhos('previas', 24 * 30));
+      return responder(res, 200, { apagados });
     }
     if (b.acao === 'miniatura') {
       // Imagem parada pequena (JPEG em base64) para reconhecer o vídeo no site. Guardada em brendo_estado com id "mini:<id>".

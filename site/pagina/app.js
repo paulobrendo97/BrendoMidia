@@ -23,6 +23,15 @@ function imgMidia(m, t) {
   return urlMini(m.arquivo, t ?? Math.min(2, (m.duracao || 0) / 3));
 }
 const midiaDe = (arquivo) => estado.midias.find((m) => m.arquivo === arquivo);
+// Qualquer arquivo de um plano (vídeo da lista, foto do comercial, cena do Runway).
+const blobsComercial = new Map(); // online: nome da foto → imagem que está no celular
+function imgArquivo(arquivo, t) {
+  if (!arquivo) return null;
+  const m = midiaDe(arquivo);
+  if (m) return imgMidia(m, t);
+  if (!REMOTO) return urlMini(arquivo, t ?? 0);
+  return blobsComercial.get(String(arquivo).split('/').pop()) ?? null;
+}
 // "WhatsApp Video 2026-11-22 at 20.30.58.mp4" → "22/11 às 20:30:58"
 function nomeCurto(nome) {
   const w = /WhatsApp (?:Video|Image) (\d{4})-(\d\d)-(\d\d) at (\d\d)\.(\d\d)\.(\d\d)/i.exec(nome || '');
@@ -50,9 +59,10 @@ async function lerEstadoNuvem(forcar = false) {
 const PEDIDOS = {
   '/api/ideias': 'ideias', '/api/ajustar': 'ajustar', '/api/gerar': 'gerar', '/api/legendar': 'legendar', '/api/transcrever': 'transcrever', '/api/transcricao': 'transcricao',
   '/api/navegar': 'navegar', '/api/config': 'config', '/api/salvar-entrega': 'salvar-entrega',
+  '/api/comercial': 'comercial', '/api/baixar': 'baixar', '/api/previa': 'previa',
 };
 // Pedidos rápidos: a página espera a resposta do PC na hora (precisa do PC ligado).
-const RAPIDOS = ['navegar', 'config', 'salvar-entrega'];
+const RAPIDOS = ['navegar', 'config', 'salvar-entrega', 'baixar', 'previa'];
 function tarefaDoPedido(p, e) {
   const espera = e.online ? 'enviado ao PC, aguardando a vez' : 'esperando o estúdio do PC ser aberto (o pedido fica guardado)';
   return {
@@ -83,7 +93,7 @@ async function apiNuvem(caminho, corpo) {
   if (rota === '/api/ideias-salva') return apiDireta(`/api/painel?acao=ideia&id=${encodeURIComponent(q.get('id'))}`);
   const e = await lerEstadoNuvem(rota === '/api/estado');
   const pc = e.pc || {};
-  if (rota === '/api/estado') return { ia: pc.ia, transcricao: pc.transcricao, capcut: pc.capcut, online: e.online, vistoHa: e.vistoHa };
+  if (rota === '/api/estado') return { ia: pc.ia, transcricao: pc.transcricao, capcut: pc.capcut, runway: pc.runway, online: e.online, vistoHa: e.vistoHa };
   if (rota === '/api/midias') return pc.midias || [];
   if (rota === '/api/config') return pc.config || { pastas: [], salvarEm: null };
   if (rota === '/api/entregas') return pc.entregas || [];
@@ -171,11 +181,12 @@ async function carregarEstado() {
     const s = await api('/api/estado');
     const item = (ok, nome, falta) => `<span class="${ok ? 'ok' : 'falta'}" title="${ok ? `${nome} pronto` : falta}"><i></i>${nome}</span>`;
     const pc = REMOTO ? item(s.online, s.online ? 'PC ligado' : 'PC desligado', s.vistoHa === null ? 'o estúdio do PC nunca se conectou' : `visto há ${Math.round(s.vistoHa / 60)} min`) : '';
-    $('#status').innerHTML = pc + item(s.ia, 'IA', 'Claude Code não encontrado') + item(s.transcricao, 'Transcrição', 'faltando o Python do VectCutAPI') + item(s.capcut, 'CapCut', 'CapCut não instalado');
+    $('#status').innerHTML = pc + item(s.ia, 'IA', 'Claude Code não encontrado') + item(s.transcricao, 'Transcrição', 'faltando o Python do VectCutAPI') + item(s.capcut, 'CapCut', 'CapCut não instalado') + item(s.runway, 'Runway', 'sem a chave do Runway neste PC (veja o README)');
+    estado.runway = !!s.runway;
     if (REMOTO) {
       $('#aviso-pc').hidden = false;
       $('#aviso-pc').innerHTML = s.online
-        ? `${icone('check')}<p><b>PC ligado.</b> O que você pedir aqui é feito no estúdio do PC e o projeto aparece no CapCut de lá. Os vídeos ficam só no PC: para mandar vídeo novo, use o estúdio no computador.</p>`
+        ? `${icone('check')}<p><b>PC ligado.</b> O que você pedir aqui é feito no estúdio do PC e o projeto aparece no CapCut de lá. Cada vídeo montado tem uma prévia pequena para conferir antes de baixar. Vídeo novo para editar entra pelo estúdio no computador (foto de comercial pode ir daqui).</p>`
         : `${icone('alert')}<p><b>PC desligado ou estúdio fechado.</b> Você pode pedir mesmo assim: o pedido fica guardado e roda quando abrirem o "Abrir estúdio.cmd" no PC.</p>`;
       $('#aviso-pc').classList.toggle('desligado', !s.online);
     }
@@ -401,6 +412,7 @@ $('#gerar-ideias').addEventListener('click', async () => {
     },
     qualidade: valorSeg('.seg-ia'),
     extra: $('#extra').value,
+    runway: runwayPedido('criar'),
   };
   try {
     const { id } = await api('/api/ideias', pedido);
@@ -424,9 +436,9 @@ function mostrarIdeias(r) {
 
 function capaDe(ideia) {
   const c = ideia.capa?.arquivo ? ideia.capa : null;
-  if (c && midiaDe(c.arquivo)) return imgMidia(midiaDe(c.arquivo), c.tempo);
+  if (c && imgArquivo(c.arquivo, c.tempo)) return imgArquivo(c.arquivo, c.tempo);
   const cl = ideia.plano.clipes[0];
-  return imgMidia(midiaDe(cl.arquivo), ((cl.inicio ?? 0) + (cl.fim ?? 0)) / 2);
+  return imgArquivo(cl.arquivo, ((cl.inicio ?? 0) + (cl.fim ?? 0)) / 2);
 }
 
 function linhaDoTempo(plano) {
@@ -434,13 +446,13 @@ function linhaDoTempo(plano) {
   const total = durs.reduce((s, d) => s + d, 0) || 1;
   const blocos = plano.clipes.map((c, i) => {
     const meio = c.fim !== undefined ? ((c.inicio ?? 0) + c.fim) / 2 : 0;
-    const extras = [c.velocidade && c.velocidade !== 1 ? `${c.velocidade}x` : '', c.entrada || ''].filter(Boolean).join(' · ');
-    return `<div style="flex:${durs[i].toFixed(3)};${imgMidia(midiaDe(c.arquivo), meio) ? `background-image:url('${imgMidia(midiaDe(c.arquivo), meio)}')` : ''}" title="${esc(`${i + 1}. ${seg(durs[i])}${extras ? ` · ${extras}` : ''}`)}"><span>${i + 1}</span></div>`;
+    const extras = [c.velocidade && c.velocidade !== 1 ? `${c.velocidade}x` : '', c.entrada || '', c.runway ? `Runway: ${c.runway.tipo}` : ''].filter(Boolean).join(' · ');
+    return `<div class="${c.runway ? 'com-runway' : ''}" style="flex:${durs[i].toFixed(3)};${imgArquivo(c.arquivo, meio) ? `background-image:url('${imgArquivo(c.arquivo, meio)}')` : ''}" title="${esc(`${i + 1}. ${seg(durs[i])}${extras ? ` · ${extras}` : ''}`)}"><span>${i + 1}</span></div>`;
   }).join('');
   return { html: `<div class="linha-tempo">${blocos}</div><div class="regua"><span>0 s</span><span>${plano.clipes.length} cortes</span><span>${seg(total)}</span></div>`, total };
 }
 
-function cartaoIdeia(ideia, i) {
+function cartaoIdeia(ideia, i, lista = estado.ideias) {
   const el = document.createElement('article');
   el.className = 'ideia';
   const op = ideia.opiniao || {};
@@ -468,7 +480,7 @@ function cartaoIdeia(ideia, i) {
         <ul class="contras">${(op.riscos || []).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
       </div>
     </div>
-    <div><p class="subtitulo">Como vai ficar</p>${lt.html}</div>
+    <div><p class="subtitulo">Como vai ficar</p>${lt.html}${ideia.runway ? `<p class="selo-runway">${icone('sparkles')}<span>Runway em <b>${ideia.runway.cenas} ${ideia.runway.cenas > 1 ? 'cenas' : 'cena'}</b> · cerca de ${ideia.runway.creditos} créditos (US$ ${(ideia.runway.creditos / 100).toFixed(2).replace('.', ',')}). Cenas já geradas antes não pagam de novo.</span></p>` : ''}</div>
     ${ideia.roteiro?.length ? `<div><p class="subtitulo">Roteiro</p><ol class="roteiro">${ideia.roteiro.map((r) => `<li><span class="t">${seg(r.de).replace(' s', '')}–${seg(r.ate)}</span><span>${esc(r.cena)}${r.texto ? `<br><span class="txt">${esc(String(r.texto).replace(/\*/g, ''))}</span>` : ''}</span></li>`).join('')}</ol></div>` : ''}
     <div class="musica-box">
       <div class="selo-musica">${icone('music')}${seloMus}</div>
@@ -491,7 +503,7 @@ function cartaoIdeia(ideia, i) {
     if (acao === 'copiar') return copiar(legenda);
     if (acao === 'mudar') { const m = $('.mudanca', el); m.hidden = !m.hidden; if (!m.hidden) $('input', m).focus(); return; }
     if (acao === 'montar') return montar(el, ideia, b);
-    if (acao === 'enviar-mudanca') return pedirMudanca(el, i, b);
+    if (acao === 'enviar-mudanca') return pedirMudanca(el, i, b, lista);
   });
   $('.mudanca input', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-acao=enviar-mudanca]', el).click(); });
   return el;
@@ -500,22 +512,24 @@ function cartaoIdeia(ideia, i) {
 async function montar(el, ideia, botao) {
   botao.disabled = true;
   try {
-    const { id } = await api('/api/gerar', { ideia });
+    const { id } = await api('/api/gerar', { ideia, runway: runwayPedido(ideia._comercial ? 'comercial' : 'criar') });
     const r = await acompanhar(id, $('.progresso', el));
     $('.area-resultado', el).innerHTML = '';
     $('.area-resultado', el).append(cartaoResultado(r));
   } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
 }
 
-async function pedirMudanca(el, i, botao) {
+async function pedirMudanca(el, i, botao, lista = estado.ideias) {
   const pedido = $('.mudanca input', el).value.trim();
   if (!pedido) return aviso('Escreva o que quer mudar', true);
   botao.disabled = true;
   try {
-    const { id } = await api('/api/ajustar', { ideia: estado.ideias[i], pedido, qualidade: valorSeg('.seg-ia') });
+    const atual = lista[i];
+    const { id } = await api('/api/ajustar', { ideia: atual, pedido, qualidade: valorSeg('.seg-ia'), runway: runwayPedido(atual._comercial ? 'comercial' : 'criar') });
     const nova = await acompanhar(id, $('.progresso', el));
-    estado.ideias[i] = nova;
-    const novo = cartaoIdeia(nova, i);
+    if (atual._comercial) nova._comercial = true;
+    lista[i] = nova;
+    const novo = cartaoIdeia(nova, i, lista);
     el.replaceWith(novo);
     aviso('Ideia refeita');
   } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
@@ -525,12 +539,15 @@ function cartaoResultado(r) {
   const d = document.createElement('div');
   d.className = 'resultado';
   const avisos = r.conferencia?.avisos || [];
+  const ent = entregaDoResultado(r);
   d.innerHTML = `
-    ${REMOTO ? '' : `<div class="celular"><video src="${urlArq(r.video)}&v=${Date.now()}" controls playsinline preload="metadata" poster="${r.capa ? urlArq(r.capa) : ''}"></video></div>`}
+    ${REMOTO ? (r.previaOnline ? `<div class="celular">${videoPrevia(r.previaOnline)}</div>` : '') : `<div class="celular"><video src="${urlArq(r.video)}&v=${Date.now()}" controls playsinline preload="metadata" poster="${r.capa ? urlArq(r.capa) : ''}"></video></div>`}
     <div>
       <p class="ok">${icone('check')}Pronto no CapCut</p>
-      <p>Abra o CapCut: o projeto <b>${esc(r.capcut?.nome)}</b> está na lista de projetos, já montado (${[`${r.cortes || 1} ${(r.cortes || 1) > 1 ? 'cortes' : 'corte'}`, r.textos ? `${r.textos} textos` : '', r.capcut?.legendas ? `${r.capcut.legendas} legendas` : '', r.musica ? 'música' : ''].filter(Boolean).join(', ')}). ${REMOTO ? 'A prévia ficou na pasta do PC' : 'Ao lado está a prévia em qualidade de rascunho'}, com ${seg(r.duracao)}${r.bpm ? ` e ${Math.round(r.bpm)} BPM` : ''}.</p>
+      <p>Abra o CapCut: o projeto <b>${esc(r.capcut?.nome)}</b> está na lista de projetos, já montado (${[`${r.cortes || 1} ${(r.cortes || 1) > 1 ? 'cortes' : 'corte'}`, r.textos ? `${r.textos} textos` : '', r.imagens ? 'logo' : '', r.capcut?.legendas ? `${r.capcut.legendas} legendas` : '', r.musica ? 'música' : ''].filter(Boolean).join(', ')}). ${REMOTO ? (r.previaOnline ? 'Ao lado está uma prévia pequena: veja antes de baixar' : 'A prévia ficou na pasta do PC') : 'Ao lado está a prévia em qualidade de rascunho'}, com ${seg(r.duracao)}${r.bpm ? ` e ${Math.round(r.bpm)} BPM` : ''}.</p>
+      ${r.runway ? `<p class="selo-runway">${icone('sparkles')}<span>Runway: ${r.runway.cenas} ${r.runway.cenas > 1 ? 'cenas melhoradas' : 'cena melhorada'} · ${r.runway.creditos} créditos gastos${r.runway.reaproveitadas ? ` (${r.runway.reaproveitadas} reaproveitada${r.runway.reaproveitadas > 1 ? 's' : ''}, sem custo)` : ''}</span></p>` : ''}
       ${r.salvoEm ? `<p class="salvo">${icone('download')}<span>Cópia salva em <b>${esc(r.salvoEm)}</b></span></p>` : ''}
+      ${ent ? `<div class="acoes-linha" style="margin-bottom:8px">${botaoBaixar(ent, r.video)}</div>` : ''}
       ${r.capcut?.aviso ? `<p class="avisos">${esc(r.capcut.aviso)}</p>` : ''}
       ${avisos.length ? `<p class="avisos">${icone('alert')} ${esc(avisos.join(' · '))}</p>` : ''}
       <div class="acoes-linha so-local">
@@ -548,8 +565,69 @@ function cartaoResultado(r) {
     if (b.dataset.r === 'previa') abrirPasta({ caminho: r.video });
     if (b.dataset.r === 'salvo') abrirPasta({ caminho: r.salvoEm });
   });
+  ligarPrevias(d);
   return d;
 }
+
+// ---------- prévia pequena (online) e baixar o vídeo ----------
+// "publicacoes/.rascunhos/treino" → { nome: "treino", rascunho: true }
+function entregaDoResultado(r) {
+  const caminho = r.entrega || (r.video ? r.video.split('/').slice(0, -1).join('/') : '');
+  if (!caminho) return null;
+  return { nome: caminho.split('/').pop(), rascunho: caminho.includes('/.rascunhos/') || caminho.startsWith('.rascunhos/') };
+}
+const videoPrevia = (caminho, extra = '') => `<video data-previa="${esc(caminho)}" controls playsinline preload="metadata" ${extra}></video>`;
+// O vídeo da prévia fica no armazenamento online privado: pede um link temporário e liga no player.
+function ligarPrevias(raiz) {
+  $$('video[data-previa]', raiz).forEach(async (v) => {
+    try {
+      const { url } = await apiDireta(`/api/painel?acao=arquivo&caminho=${encodeURIComponent(v.dataset.previa)}`);
+      v.src = url;
+    } catch (e) { v.replaceWith(Object.assign(document.createElement('p'), { className: 'avisos', textContent: `Não consegui abrir a prévia: ${e.message}` })); }
+  });
+}
+function botaoBaixar(ent, video) {
+  const nome = `${ent.nome}.mp4`;
+  if (!REMOTO) return `<a class="btn btn-claro btn-p" href="${urlArq(video)}&baixar=${encodeURIComponent(nome)}" download="${esc(nome)}">${icone('download')}Baixar vídeo</a>`;
+  return `<button class="btn btn-claro btn-p" data-baixar="${esc(ent.nome)}" data-rascunho="${ent.rascunho ? 1 : ''}">${icone('download')}Baixar vídeo</button>`;
+}
+// Online: o PC manda o vídeo completo para o armazenamento e o celular baixa (some sozinho em 2 dias).
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-baixar]');
+  if (!b) return;
+  const original = b.innerHTML;
+  b.disabled = true;
+  b.innerHTML = `<span class="giro"></span>O PC está mandando o vídeo…`;
+  try {
+    const r = await api('/api/baixar', { nome: b.dataset.baixar, rascunho: !!b.dataset.rascunho });
+    const { url } = await apiDireta(`/api/painel?acao=arquivo&caminho=${encodeURIComponent(r.caminho)}&baixar=${encodeURIComponent(r.nome)}`);
+    location.href = url;
+    aviso('Baixando o vídeo');
+  } catch (err) { aviso(err.message, true); } finally { b.disabled = false; b.innerHTML = original; }
+});
+
+// ---------- Runway (opcional, pago) ----------
+function runwayPedido(onde) {
+  const caixa = $(`.runway-op[data-runway="${onde}"]`);
+  if (!caixa || !$('.usar-runway', caixa).checked) return { usar: false };
+  return { usar: true, maxCreditos: +$('.runway-max', caixa).value, modelo: $('.seg-runway-modelo .ativo', caixa)?.dataset.v };
+}
+$$('.runway-op').forEach((caixa) => {
+  $('.usar-runway', caixa).addEventListener('change', async (e) => {
+    $('.runway-detalhe', caixa).hidden = !e.target.checked;
+    const saldo = $('.runway-saldo', caixa);
+    if (!e.target.checked) return;
+    if (estado.runway === false) {
+      saldo.innerHTML = `${icone('alert')} A chave do Runway ainda não está configurada no PC. Sem ela o vídeo sai sem o Runway.`;
+      return;
+    }
+    if (REMOTO) { saldo.textContent = ''; return; }
+    try {
+      const s = await api('/api/runway');
+      saldo.textContent = s.erro ? `Não consegui ver o saldo: ${s.erro}` : s.configurado ? `Saldo no Runway: ${s.creditos} créditos (US$ ${String(s.dolares).replace('.', ',')}).` : '';
+    } catch { saldo.textContent = ''; }
+  });
+});
 
 async function carregarIdeiasAntigas() {
   try {
@@ -702,6 +780,7 @@ $('#legendar').addEventListener('click', async () => {
 const capaEntrega = (x) => (REMOTO ? (x.mini ? urlMiniNuvem(x.mini) : null) : x.capa ? urlArq(x.capa) : urlMini(x.video, 1));
 async function carregarEntregas() {
   const lista = await api('/api/entregas');
+  estado.entregas = lista;
   $('#entregas').innerHTML = lista.length ? lista.map((x, i) => `
     <button class="entrega" data-i="${i}">
       <div class="capa" style="${capaEntrega(x) ? `background-image:url('${capaEntrega(x)}')` : ''}">${!capaEntrega(x) ? `<span class="capa-nome">${esc(x.nome.replace(/-/g, ' '))}</span>` : ''}<span class="selos">${x.rascunho ? '<span class="selo">prévia</span>' : '<span class="selo selo-lima">final</span>'}${x.noCapCut ? '<span class="selo">no CapCut</span>' : ''}</span></div>
@@ -712,14 +791,29 @@ async function carregarEntregas() {
     if (!b) return;
     const x = lista[b.dataset.i];
     const leg = [x.legenda || '', (x.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');
-    abrirModal(`<div class="modal-entrega">${REMOTO ? '' : `<video src="${urlArq(x.video)}" controls autoplay playsinline></video>`}
-      <div><h3>${esc(x.nome)}</h3>${REMOTO ? `<p class="dica">${x.duracao ? seg(x.duracao) + ' · ' : ''}o vídeo está no PC${x.noCapCut ? ' e no CapCut' : ''}.</p>` : ''}${leg ? `<p class="subtitulo">Legenda do post</p><div class="legenda-post">${esc(leg)}</div>` : ''}
+    const previaNuvem = x.previaOnline ? videoPrevia(x.previaOnline, 'autoplay') : `<div class="previa-espera" id="m-previa-caixa"><button class="btn btn-fantasma btn-p" id="m-previa">${icone('play')}Ver prévia</button><small>o PC manda uma versão pequena</small></div>`;
+    abrirModal(`<div class="modal-entrega">${REMOTO ? `<div class="previa-nuvem">${previaNuvem}</div>` : `<video src="${urlArq(x.video)}" controls autoplay playsinline></video>`}
+      <div><h3>${esc(x.nome)}</h3>${REMOTO ? `<p class="dica">${x.duracao ? seg(x.duracao) + ' · ' : ''}prévia pequena para conferir. O vídeo completo está no PC${x.noCapCut ? ' e no CapCut' : ''}.</p>` : ''}${leg ? `<p class="subtitulo">Legenda do post</p><div class="legenda-post">${esc(leg)}</div>` : ''}
       <div class="acoes-linha" style="margin-top:12px">
+        ${botaoBaixar(x, x.video)}
         ${leg ? `<button class="btn btn-primario btn-p" id="m-copiar">${icone('copy')}Copiar legenda</button>` : ''}
         ${estado.config.salvarEm ? `<button class="btn btn-fantasma btn-p" id="m-salvar" title="${esc(estado.config.salvarEm)}">${icone('download')}Salvar na minha pasta</button>` : ''}
         ${REMOTO ? '' : `<button class="btn btn-fantasma btn-p" id="m-pasta">${icone('folder')}Abrir pasta</button>`}
         ${x.noCapCut && !REMOTO ? `<button class="btn btn-fantasma btn-p" id="m-capcut">${icone('scissors')}Abrir CapCut</button>` : ''}
       </div></div></div>`);
+    ligarPrevias($('#modal'));
+    $('#m-previa')?.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      b.innerHTML = `<span class="giro"></span>Pedindo ao PC…`;
+      try {
+        const r = await api('/api/previa', { nome: x.nome, rascunho: x.rascunho });
+        if (!r.previaOnline) throw new Error('O PC não conseguiu fazer a prévia.');
+        x.previaOnline = r.previaOnline;
+        $('#m-previa-caixa').outerHTML = videoPrevia(r.previaOnline, 'autoplay');
+        ligarPrevias($('#modal'));
+      } catch (e) { aviso(e.message, true); b.disabled = false; b.innerHTML = `${icone('play')}Tentar de novo`; }
+    });
     $('#m-copiar')?.addEventListener('click', () => copiar(leg));
     $('#m-pasta')?.addEventListener('click', () => abrirPasta({ caminho: x.video }));
     $('#m-salvar')?.addEventListener('click', async (ev) => {
@@ -731,6 +825,114 @@ async function carregarEntregas() {
     $('#m-capcut')?.addEventListener('click', abrirCapCut);
   };
 }
+
+// ---------- entregas: prévia ao passar o mouse (no PC) ----------
+$('#entregas').addEventListener('mouseover', (e) => {
+  const card = e.target.closest('.entrega');
+  if (REMOTO || !card || $('video', card)) return;
+  const x = estado.entregas?.[card.dataset.i];
+  if (!x?.video) return;
+  const v = Object.assign(document.createElement('video'), { src: urlArq(x.video), muted: true, autoplay: true, loop: true, playsInline: true, className: 'previa-mini' });
+  $('.capa', card).append(v);
+  card.addEventListener('mouseleave', () => v.remove(), { once: true });
+});
+
+// ---------- comercial a partir de fotos ----------
+const comercial = { fotos: [], logo: null, ideias: [] };
+$('#com-duracao').addEventListener('input', (e) => { $('#com-duracao-v').textContent = `${e.target.value} s`; });
+
+// Online, a foto vai do celular direto para o armazenamento (reduzida para no máximo 2000 px, em JPEG).
+async function reduzirFoto(arquivo, manterPng = false) {
+  if (manterPng && arquivo.type === 'image/png') return arquivo;
+  try {
+    const img = await createImageBitmap(arquivo);
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+    return new File([blob], arquivo.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return arquivo; }
+}
+async function enviarFotoComercial(arquivo, ehLogo) {
+  if (!REMOTO) {
+    const [feito] = await enviarVarios([arquivo], 'comerciais');
+    return feito ? { arquivo: feito.arquivo, nome: feito.nome, url: urlArq(feito.arquivo) } : null;
+  }
+  const foto = await reduzirFoto(arquivo, ehLogo);
+  const linha = document.createElement('div');
+  linha.className = 'envio';
+  linha.innerHTML = `<span>${esc(foto.name)}</span><span class="pct">enviando…</span><div class="barra"><i style="width:60%"></i></div>`;
+  $('#com-envios').append(linha);
+  try {
+    const { caminho, url } = await apiDireta('/api/painel', { acao: 'enviar-url', nome: foto.name });
+    const r = await fetch(url, { method: 'PUT', headers: { 'Content-Type': foto.type || 'image/jpeg', 'x-upsert': 'true' }, body: foto });
+    if (!r.ok) throw new Error(`não consegui enviar ${foto.name} (${r.status})`);
+    const local = URL.createObjectURL(foto);
+    blobsComercial.set(caminho.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), local);
+    return { caminhoNuvem: caminho, nome: caminho.split('/').pop().replace(/^[0-9a-f]{8}-/, ''), url: local };
+  } catch (e) { aviso(e.message, true); return null; } finally { linha.remove(); }
+}
+function desenharFotosComercial() {
+  $('#com-fotos').innerHTML = comercial.fotos.length || comercial.logo
+    ? [...comercial.fotos.map((f, i) => ({ ...f, i })), ...(comercial.logo ? [{ ...comercial.logo, logo: true }] : [])].map((f) => `
+      <div class="com-foto ${f.logo ? 'eh-logo' : ''}">
+        <img src="${esc(f.url)}" alt="">
+        ${f.logo ? '<span class="selo selo-lima">logo</span>' : ''}
+        <button class="tirar" ${f.logo ? 'data-tirar-logo' : `data-tirar-foto="${f.i}"`} aria-label="Tirar ${esc(f.nome)}">${icone('x')}</button>
+      </div>`).join('')
+    : `<div class="vazio" style="grid-column:1/-1">${icone('upload')}<p>Nenhuma foto ainda.</p></div>`;
+  $('#com-logo-rotulo').textContent = comercial.logo ? 'Trocar logo' : 'Logo (opcional)';
+}
+$('#com-fotos').addEventListener('click', (e) => {
+  const b = e.target.closest('.tirar');
+  if (!b) return;
+  if (b.hasAttribute('data-tirar-logo')) comercial.logo = null;
+  else comercial.fotos.splice(+b.dataset.tirarFoto, 1);
+  desenharFotosComercial();
+});
+$('#com-enviar-fotos').addEventListener('change', async (e) => {
+  const arqs = [...e.target.files].slice(0, Math.max(0, 6 - comercial.fotos.length));
+  e.target.value = '';
+  if (!arqs.length) return aviso('Já tem 6 fotos. Tire alguma para pôr outra.', true);
+  for (const a of arqs) { const f = await enviarFotoComercial(a, false); if (f) { comercial.fotos.push(f); desenharFotosComercial(); } }
+});
+$('#com-enviar-logo').addEventListener('change', async (e) => {
+  const [a] = e.target.files;
+  e.target.value = '';
+  if (!a) return;
+  const f = await enviarFotoComercial(a, true);
+  if (f) { comercial.logo = f; desenharFotosComercial(); }
+});
+$('#criar-comercial').addEventListener('click', async () => {
+  if (!comercial.fotos.length) return aviso('Mande pelo menos uma foto', true);
+  const descricao = $('#com-descricao').value.trim();
+  const campos = { empresa: $('#com-empresa').value.trim(), horarios: $('#com-horarios').value.trim(), valores: $('#com-valores').value.trim(), endereco: $('#com-endereco').value.trim(), contato: $('#com-contato').value.trim() };
+  if (!descricao && !campos.empresa) return aviso('Escreva o que é o comercial (ou pelo menos o nome da empresa)', true);
+  const botao = $('#criar-comercial');
+  botao.disabled = true;
+  const pedido = {
+    descricao, campos, duracao: +$('#com-duracao').value, estilo: valorSeg('.seg-com-estilo'), qualidade: valorSeg('.seg-com-ia'), runway: runwayPedido('comercial'),
+    fotos: comercial.fotos.filter((f) => f.arquivo).map((f) => f.arquivo),
+    fotosNuvem: comercial.fotos.filter((f) => f.caminhoNuvem).map((f) => ({ caminho: f.caminhoNuvem, nome: f.nome })),
+    logo: comercial.logo?.arquivo ?? null,
+    logoNuvem: comercial.logo?.caminhoNuvem ? { caminho: comercial.logo.caminhoNuvem, nome: comercial.logo.nome } : null,
+  };
+  try {
+    const { id } = await api('/api/comercial', pedido);
+    const r = await acompanhar(id, $('#prog-comercial'));
+    r.ideia._comercial = true;
+    comercial.ideias = [r.ideia];
+    $('#bloco-comercial').hidden = false;
+    const area = $('#com-resultado');
+    area.innerHTML = '';
+    const cartao = cartaoIdeia(r.ideia, 0, comercial.ideias);
+    $('.area-resultado', cartao).append(cartaoResultado(r));
+    area.append(cartao);
+    cartao.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    carregarIdeiasAntigas();
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+});
+desenharFotosComercial();
 
 // ---------- início ----------
 carregarEstado();

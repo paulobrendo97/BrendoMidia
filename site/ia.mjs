@@ -93,6 +93,15 @@ const REGRAS = `## Regras do plano (campo "plano" de cada ideia)
   planeje a duração dos clipes em batidas (60/bpm s) e ponha os cortes de impacto no início dos compassos "d".
 - "titulo" do plano: curto, minúsculo, com hífens (vira o nome do projeto no CapCut).`;
 
+// Runway ligado no pedido: a IA pode marcar cenas para a IA de vídeo melhorar antes da montagem no CapCut.
+const regrasRunway = (r) => `## Runway (IA de vídeo, paga) — LIGADO, limite de ${Number(r.maxCreditos) || 200} créditos por vídeo (1 crédito = US$ 0,01)
+Marque só as cenas em que o Runway muda o resultado (gancho, cena principal), com o campo "runway" no clipe:
+- {"tipo": "animar", "prompt": "<em inglês>", "duracao": 5, "modelo": "${r.modelo || 'gen4.5'}"} — foto (ou o quadro em "inicio" de um vídeo) vira vídeo de 2-10 s com movimento. gen4.5 ≈ 12 créditos/s, gen4_turbo ≈ 5/s.
+- {"tipo": "editar", "prompt": "<em inglês>"} — muda luz, clima ou cenário de um trecho de vídeo (fim - inicio até 10 s), mantendo o movimento (aleph2: 28 créditos/s, mínimo 56).
+- {"tipo": "melhorar"} — deixa nítido um trecho de vídeo do WhatsApp (upscale, ~10 créditos/s).
+Prompt em inglês e concreto: movimento de câmera + luz + o que se move; termine com "keep the person/product exactly the same, no text, no logos". Texto na tela é o estúdio que põe, nunca o Runway.
+Some o custo de todas as cenas marcadas e fique abaixo do limite. Diga no "porQueFunciona" o que o Runway acrescenta.`;
+
 const FORMATO = `{
   "nome": "nome curto e chamativo da ideia",
   "conceito": "1-2 frases do que é o vídeo",
@@ -142,6 +151,7 @@ ${musicaArquivo ? `- Ele mandou a música ${musicaArquivo.arquivo} (${musicaArqu
 ${pedido.extra ? `- Outros detalhes: ${pedido.extra}` : ''}
 
 ${REGRAS}
+${pedido.runway?.usar ? regrasRunway(pedido.runway) : '- Runway desligado: não use o campo "runway".'}
 
 ## Resposta
 Dê 3 ideias BEM diferentes entre si (ritmo, gancho, música). Responda APENAS com JSON válido, sem markdown e sem texto fora dele:
@@ -154,7 +164,7 @@ Dê 3 ideias BEM diferentes entre si (ritmo, gancho, música). Responda APENAS c
   return resp;
 }
 
-export async function ajustarIdeia({ ideia, pedido, qualidade }, aoLog) {
+export async function ajustarIdeia({ ideia, pedido, qualidade, runway }, aoLog) {
   const arquivos = [...new Set((ideia.plano?.clipes || []).map((c) => c.arquivo))];
   const prompt = `Você é o diretor criativo e editor dos Reels de academia do Brendo. O resultado vai virar um projeto no CapCut.
 Leia agente-brendo/SKILL.md e estilo.md. As análises das mídias ficam em .analise/<hash>/analise.json com a folha de contato ao lado
@@ -166,11 +176,68 @@ ${JSON.stringify(ideia, null, 1)}
 O Brendo pediu esta mudança: "${pedido.trim() || 'melhore o que achar fraco'}"
 
 ${REGRAS}
+${runway?.usar ? regrasRunway(runway) : '- Runway desligado: não use o campo "runway".'}
+- Se a ideia tem "imagens" (logo) ou "cores" no plano, mantenha (é um comercial).
 
 Refaça a ideia aplicando o pedido (mantenha o que ele não pediu para mudar). Atualize opinião, roteiro, legenda e plano.
 Responda APENAS com o JSON da ideia, sem markdown, neste formato:
 ${FORMATO}`;
   return extrairJson(await chamarClaude(prompt, { qualidade, aoLog }));
+}
+
+// Comercial a partir de fotos (produto, pessoa, loja) e da descrição do negócio. Devolve UMA ideia completa.
+export async function pedirComercial({ fotos, logo, pedido }, aoLog) {
+  const c = pedido.campos || {};
+  const r = pedido.runway || {};
+  const prompt = `Você é diretor de criação de comerciais curtos para Instagram (Reels 9:16) de pequenos negócios brasileiros. O resultado vira uma prévia e um projeto no CapCut.
+
+Antes de responder:
+1. Leia a seção "Plano (JSON)" de agente-brendo/SKILL.md (formato do plano, estilos e posições de texto). Ignore o que é específico de academia.
+2. OBRIGATÓRIO: abra CADA foto abaixo com a ferramenta Read (e a logo, se houver) ANTES de escrever. Veja de verdade o produto/pessoa, as cores, o fundo e ONDE está no quadro: "foco"/"focoY" e o enquadramento dependem disso. Não escreva o plano sem ter aberto as fotos.
+
+## Fotos
+${fotos.map((f) => `- ${f.arquivo}${f.tela ? ` — ${f.tela}` : ''}`).join('\n')}
+## Logo
+${logo ? `- ${logo.arquivo}${logo.tela ? ` (${logo.tela})` : ''} — abra e veja as cores da marca` : '- não mandou: o nome da empresa vira a "logo" em texto grande (estilo titulo) no final.'}
+
+## Pedido do cliente
+- Descrição: ${String(pedido.descricao || '').trim() || '(não descreveu)'}
+- Empresa: ${c.empresa || '(tire da descrição)'}
+- Horários: ${c.horarios || '(só se estiver na descrição)'}
+- Valores/ofertas: ${c.valores || '(só se estiver na descrição)'}
+- Endereço/localização: ${c.endereco || '(só se estiver na descrição)'}
+- Contato (WhatsApp/Instagram/site): ${c.contato || '(só se estiver na descrição)'}
+- Estilo: ${pedido.estilo || 'moderno'} · Duração alvo: ${pedido.duracao || 20} s
+${pedido.extra ? `- Outros detalhes: ${pedido.extra}` : ''}
+
+## Regras do comercial
+- NUNCA invente preço, horário, endereço, telefone, promoção ou característica do produto. Use só o que o cliente deu; se faltar, não faça essa parte.
+- Estrutura: gancho forte em 0-2 s (melhor foto + frase curta) → produto em destaque → valores/ofertas → horários → endereço → final com logo/nome + chamada (CTA) + contato. Cada informação fica pelo menos 2 s na tela.
+- Textos curtos (até ~6 palavras por linha), *destaque* nas palavras-chave e no preço. Estilos: titulo (frase grande), rotulo (pequeno, ex.: "HORÁRIOS"), apoio (informação), cta (caixa colorida), legenda (caixa escura).
+  Posições: topo | alto | centro | baixo | rodape. Nunca dois textos na mesma posição ao mesmo tempo; um rotulo fica logo acima do apoio (ex.: rotulo "alto" + apoio "centro").
+- Clipes: só as fotos acima (e a logo, se quiser uma cena final só com ela). Foto usa "duracao" (2-5 s), "zoom" [1, 1.12] ou [1.12, 1] e "foco"/"focoY" (0-1) onde está o produto. Pode repetir a mesma foto com zoom/foco diferentes para mostrar detalhes.
+- O vídeo é em pé (9:16). Em foto deitada ou quadrada, ponha no clipe "enquadramento": "preencher" (corta as laterais e enche a tela, centrado no "foco") na maioria das cenas; "desfocado" mostra a foto inteira com fundo borrado (no máximo 1 cena). Com "preencher", textos podem ficar em cima ou embaixo do produto, sem cobrir o produto.
+- "visual": {"look": "natural"} (ou "quente"/"dark" se combinar com a marca). "transicao": "fade" ou "flash". "audioOriginal": 0.
+- Cores da marca: "cores": {"destaque": "#RRGGBB", "caixaCta": "#RRGGBB", "textoCta": "#RRGGBB"} tiradas da logo/fotos; o textoCta precisa contrastar com a caixaCta.
+${logo ? `- Logo por cima do vídeo: "imagens": [{"arquivo": "${logo.arquivo}", "posicao": "topo", "inicio": 0, "fim": <s>, "largura": 0.36}, {"arquivo": "${logo.arquivo}", "posicao": "centro", "inicio": <s>, "fim": <fim>, "largura": 0.6}] — pequena no começo e grande no final. Posições: topo | topo-esquerda | topo-direita | centro | baixo | rodape. Nenhum texto em cima da logo.` : ''}
+- Música: componha: "musica": {"compor": {"estilo": "edm|trap|phonk|dark", "bpm": <90-140>, "estrutura": "ibddqd", "semente": <1-99>}, "volume": 1} (estrutura só para edm).
+- Tempos dos textos e imagens são do vídeo FINAL (some as durações). Nada passa do fim.
+- "titulo": curto, minúsculo, com hífens (ex.: "comercial-rodasaroda").
+${r.usar ? `- Runway LIGADO (limite ${Number(r.maxCreditos) || 200} créditos): anime as fotos principais pondo no clipe "duracao": 5 e "runway": {"tipo": "animar", "prompt": "<em inglês>", "duracao": 5, "modelo": "${r.modelo || 'gen4.5'}"} (sem "zoom" nesses clipes). gen4.5 ≈ 12 créditos/s; gen4_turbo ≈ 5/s.
+  Prompt em inglês: movimento de câmera (slow dolly-in, orbit, push-in), luz (studio lighting, moving reflections) e o que se move; termine com "keep the product exactly the same, no text, no logos". Some o custo e fique abaixo do limite (ex.: 3 cenas de 5 s em gen4.5 = 180 créditos).` : '- Runway desligado: NÃO use o campo "runway"; dê movimento às fotos com zoom e foco.'}
+
+## Resposta
+Responda APENAS com JSON válido, sem markdown e sem texto fora dele:
+${FORMATO.replace('"capa": { "arquivo": "<caminho da mídia>", "tempo": <segundo NO ARQUIVO ORIGINAL do quadro da capa>,', '"capa": { "arquivo": "<foto da capa>", "tempo": 0,').replace('"legenda": "legenda do post (gancho na 1ª linha, pergunta para comentar, pedido para salvar)"', '"legenda": "legenda do post: gancho, as informações que o cliente deu (endereço, horários, contato) e chamada para ação"')}`;
+  // Confere se a IA abriu as fotos de verdade (o enquadramento depende disso).
+  const abertas = new Set();
+  const ideia = extrairJson(await chamarClaude(prompt, {
+    qualidade: pedido.qualidade,
+    aoLog: (l) => { for (const f of fotos) if (l.includes(f.arquivo)) abertas.add(f.arquivo); aoLog?.(l); },
+  }));
+  const naoVistas = fotos.filter((f) => !abertas.has(f.arquivo)).length;
+  if (naoVistas) aoLog?.(`atenção: a IA não abriu ${naoVistas} ${naoVistas > 1 ? 'fotos' : 'foto'}; confira o enquadramento na prévia`);
+  return ideia;
 }
 
 // Garante que o plano só usa arquivos existentes e cortes dentro da duração real.

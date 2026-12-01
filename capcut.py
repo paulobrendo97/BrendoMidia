@@ -87,6 +87,14 @@ def preparar_midia(origem, destino, look):
     return destino
 
 
+def medidas(arq):
+    """Largura e altura da mídia já preparada (rotação do celular aplicada)."""
+    pr = subprocess.run([FFMPEG.replace("ffmpeg.exe", "ffprobe.exe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                         "stream=width,height", "-of", "csv=p=0", arq], capture_output=True, text=True, check=True)
+    w, h = (int(x) for x in pr.stdout.strip().split(",")[:2])
+    return w, h
+
+
 def apontar_midias(projeto, antigo):
     """Faz os caminhos de mídia do projeto apontarem para a pasta assets do próprio projeto."""
     antigo_n = os.path.normcase(os.path.abspath(antigo))
@@ -119,7 +127,7 @@ def main():
     sem_cor = "--sem-cor" in sys.argv
     plano = json.load(open(os.path.join(entrega, "plano.json"), encoding="utf-8"))
     marca = json.load(open(os.path.join(RAIZ, "marca.json"), encoding="utf-8"))
-    cores = marca["cores"]
+    cores = {**marca["cores"], **(plano.get("cores") or {})}  # comercial pode trazer as cores da marca dele
     titulo = plano.get("titulo", os.path.basename(entrega))
     W, H = (1080, 1350) if plano.get("formato") == "feed" else (1080, 1920)
     pasta = os.path.join(entrega, "capcut")
@@ -144,9 +152,18 @@ def main():
         zoom = c.get("zoom", 1)
         z0, z1 = (zoom if isinstance(zoom, list) else [zoom, zoom])
         fx, fy = c.get("foco", 0.5), c.get("focoY", 0.5)
-        # Mesmo enquadramento do estúdio: o ponto de foco fica parado na tela enquanto o zoom cresce.
-        tx = (0.5 - fx) * (z0 - 1) * 2
-        ty = -(0.5 - fy) * (z0 - 1) * 2
+        # O CapCut encaixa a mídia inteira na tela. Com "preencher" (foto deitada num Reel em pé, por exemplo),
+        # aumenta até encher a tela, como no estúdio; o ponto de foco fica parado enquanto o zoom cresce.
+        iw, ih = medidas(arq)
+        encaixe = min(W / iw, H / ih)
+        dw, dh = iw * encaixe, ih * encaixe
+        modo = c.get("enquadramento", plano.get("visual", {}).get("enquadramento", "auto"))
+        if modo == "auto":
+            modo = "preencher" if abs(iw / ih - W / H) / (W / H) < 0.28 else "desfocado"
+        encher = max(W / dw, H / dh) if modo == "preencher" else 1
+        z0, z1 = z0 * encher, z1 * encher
+        tx = (0.5 - fx) * (dw * z0 / W - 1) * 2 if dw * z0 > W else 0
+        ty = -(0.5 - fy) * (dh * z0 / H - 1) * 2 if dh * z0 > H else 0
         trans = TRANSICAO.get(plano.get("transicao", "corte")) if i < len(plano["clipes"]) - 1 else None
         if foto:
             r = add_image_impl(image_url=arq, start=t, end=t + dur, draft_id=draft_id, width=W, height=H,
@@ -167,6 +184,18 @@ def main():
                 print(f"aviso: efeito {efeito} não entrou ({e})", file=sys.stderr)
         t += dur
 
+    # Cada faixa do CapCut não aceita dois textos ao mesmo tempo: textos do mesmo estilo que se cruzam vão para faixas separadas.
+    faixas = {}
+    def faixa_livre(estilo, ini, fim):
+        ocupadas = faixas.setdefault(estilo, [])
+        for n, fins in enumerate(ocupadas):
+            if all(fim <= a or ini >= b for a, b in fins):
+                fins.append((ini, fim))
+                return f"texto_{estilo}" + (f"_{n + 1}" if n else "")
+        ocupadas.append([(ini, fim)])
+        n = len(ocupadas) - 1
+        return f"texto_{estilo}" + (f"_{n + 1}" if n else "")
+
     for tx_ in plano.get("textos", []):
         e = ESTILOS.get(tx_.get("estilo", "titulo"), ESTILOS["titulo"])
         bruto = tx_["texto"].upper() if tx_.get("caixaAlta", e.get("caixa")) else tx_["texto"]
@@ -185,7 +214,7 @@ def main():
         fundo = e.get("fundo")
         add_text_impl(
             text=texto, start=tx_.get("inicio", 0), end=tx_.get("fim", 2.5), draft_id=draft_id, width=W, height=H,
-            transform_y=y, font=e["font"], font_color=cor, font_size=e["font_size"], track_name=f"texto_{tx_.get('estilo', 'titulo')}",
+            transform_y=y, font=e["font"], font_color=cor, font_size=e["font_size"], track_name=faixa_livre(tx_.get("estilo", "titulo"), tx_.get("inicio", 0), tx_.get("fim", 2.5)),
             letter_spacing=e.get("espaco", 0),
             shadow_enabled=e.get("sombra", False), shadow_alpha=0.6, shadow_distance=4,
             background_color=(cores["caixaCta"] if fundo == "destaque" else (fundo or "#000000")), background_alpha=e.get("fundo_alfa", 0.0) if fundo else 0.0,
@@ -193,6 +222,35 @@ def main():
             intro_animation=ANIMACAO.get(tx_.get("animacao", "pop")), intro_duration=0.3,
             text_styles=estilos or None,
         )
+
+    # Imagens por cima (logo, selo de oferta), na mesma posição aproximada da prévia.
+    for k, im in enumerate(plano.get("imagens") or []):
+        try:
+            arq = im["arquivo"] if os.path.isabs(im["arquivo"]) else os.path.join(RAIZ, im["arquivo"])
+            destino = os.path.join(midia, f"imagem-{k}{os.path.splitext(arq)[1].lower()}")
+            shutil.copy2(arq, destino)
+            pr = subprocess.run([FFMPEG.replace("ffmpeg.exe", "ffprobe.exe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                 "stream=width,height", "-of", "csv=p=0", destino], capture_output=True, text=True, check=True)
+            iw, ih = (int(x) for x in pr.stdout.strip().split(",")[:2])
+            larg = min(0.9, max(0.08, float(im.get("largura", 0.3))))
+            h_frac = larg * W * ih / iw / H  # altura da imagem em fração da tela
+            pos = im.get("posicao", "topo")
+            topo_px = {"topo": 0.08, "topo-esquerda": 70 / H, "topo-direita": 70 / H, "baixo": 0.62}.get(pos)
+            if pos == "centro":
+                centro = 0.5 - 0.06
+            elif pos == "rodape":
+                centro = 1 - 0.1 - h_frac / 2
+            elif isinstance(pos, (int, float)):
+                centro = float(pos)
+            else:
+                centro = (topo_px if topo_px is not None else 0.08) + h_frac / 2
+            x = {"topo-esquerda": -(1 - larg) + 120 / W, "topo-direita": (1 - larg) - 120 / W}.get(pos, 0)
+            # A imagem entra ajustada à largura da tela (escala 1 = largura toda).
+            add_image_impl(image_url=destino, start=im.get("inicio", 0), end=im.get("fim", t), draft_id=draft_id, width=W, height=H,
+                           scale_x=larg, scale_y=larg, transform_x=x, transform_y=1 - 2 * centro, track_name=f"imagem_{k}",
+                           relative_index=10 + k, intro_animation="Fade_In", intro_animation_duration=0.3)
+        except Exception as e:  # imagem com problema não derruba o projeto
+            print(f"aviso: imagem {im.get('arquivo')} não entrou ({e})", file=sys.stderr)
 
     # Legenda da fala (transcrição) como faixa de legenda do CapCut: dá para corrigir o texto lá dentro.
     falas = plano.get("_render", {}).get("legendasFala") or []

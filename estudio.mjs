@@ -198,7 +198,7 @@ function renderizarClipe(c, i, plano, tmp) {
     ? `,crop=iw-40:ih-70:20+18*sin(t*90)*max(0\\,1-t/0.3):35+30*cos(t*77)*max(0\\,1-t/0.3),scale=${W}:${H}`
     : '';
   const fc = [
-    `[0:v:0]${limpeza}${estab},${tempo}${filtroQuadro(c, W, H, plano.visual.enquadramento)}${tremor},${look}${efeitoEntrada},fps=30,tpad=stop_mode=clone:stop_duration=0.1,setsar=1,scale=out_range=tv,format=yuv420p[v]`,
+    `[0:v:0]${limpeza}${estab},${tempo}${filtroQuadro(c, W, H, c.enquadramento ?? plano.visual.enquadramento)}${tremor},${look}${efeitoEntrada},fps=30,tpad=stop_mode=clone:stop_duration=0.1,setsar=1,scale=out_range=tv,format=yuv420p[v]`,
   ];
   const mapas = ['-map', '[v]'];
   if (c.tipo === 'video' && c.temAudio && (c.audio ?? 1) > 0) {
@@ -245,6 +245,8 @@ function editar(planoArquivo, { rascunho = false } = {}) {
   const plano = montarPlano(JSON.parse(fs.readFileSync(planoPath, 'utf8')), path.dirname(planoPath));
   const { w: W, h: H } = plano.dim;
   const nome = (plano.titulo || 'publicacao').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // Comercial de outra marca: o plano pode trazer as cores dela (senão usa as do Brendo).
+  const marcaP = plano.cores ? { ...marca, cores: { ...marca.cores, ...plano.cores } } : marca;
 
   // Música: corta na batida, se pedido.
   let musica = null;
@@ -311,8 +313,9 @@ function editar(planoArquivo, { rascunho = false } = {}) {
       estilo: 'fala', inicio: l.inicio, fim: l.fim, posicao: plano.legendas.posicao ?? 'baixo', animacao: 'karaoke',
     }))];
     if (marca.assinatura && marca.perfil) textos.push({ texto: marca.perfil, estilo: 'rotulo', inicio: Math.max(0, total - 2), fim: total, posicao: 'rodape', animacao: 'fade' });
-    fs.writeFileSync(path.join(tmp, 'textos.ass'), gerarAss(textos, marca, { largura: W, altura: H }));
-    fc.push(`[vj]split=2[vlimpo][vt0]`, `[vt0]ass=textos.ass:fontsdir=fontes[vt]`);
+    fs.writeFileSync(path.join(tmp, 'textos.ass'), gerarAss(textos, marcaP, { largura: W, altura: H }));
+    const imagens = (plano.imagens || []).filter((im) => im?.arquivo);
+    fc.push(`[vj]split=2[vlimpo][vt0]`, `[vt0]ass=textos.ass:fontsdir=fontes${imagens.length ? '[vtx0]' : '[vt]'}`);
 
     // Áudio: original + música, normalizado para o padrão do Instagram (-14 LUFS).
     const audioIn = [];
@@ -330,9 +333,24 @@ function editar(planoArquivo, { rascunho = false } = {}) {
       fc.push(`[aj]volume=0,atrim=0:${num(total)}[af]`);
     }
 
+    // Imagens por cima do vídeo (logo, selo de oferta): aparecem e somem com fade.
+    const imagensIn = [];
+    imagens.forEach((im, k) => {
+      const idx = partes.length + (musica ? 1 : 0) + k;
+      imagensIn.push('-loop', '1', '-framerate', '30', '-t', num(total), '-i', resolver(im.arquivo));
+      const i = Math.max(0, Number(im.inicio ?? 0)), f = Math.min(total, Number(im.fim ?? total));
+      const w = Math.round(W * Math.min(0.9, Math.max(0.08, Number(im.largura ?? 0.3))) / 2) * 2;
+      const pos = im.posicao ?? 'topo';
+      const x = { 'topo-esquerda': '60', 'topo-direita': `${W}-w-60` }[pos] ?? '(W-w)/2';
+      const y = { topo: `${Math.round(H * 0.08)}`, 'topo-esquerda': '70', 'topo-direita': '70', centro: `(H-h)/2-${Math.round(H * 0.06)}`, baixo: `${Math.round(H * 0.62)}`, rodape: `H-h-${Math.round(H * 0.1)}` }[pos]
+        ?? (typeof pos === 'number' ? `${Math.round(H * pos)}-h/2` : `${Math.round(H * 0.08)}`);
+      fc.push(`[${idx}:v]scale=${w}:-2,format=rgba,fade=t=in:st=${num(i)}:d=0.3:alpha=1,fade=t=out:st=${num(Math.max(i, f - 0.3))}:d=0.3:alpha=1[im${k}]`);
+      fc.push(`[vtx${k}][im${k}]overlay=x=${x}:y=${y}:enable='between(t,${num(i)},${num(f)})'${k === imagens.length - 1 ? '[vt]' : `[vtx${k + 1}]`}`);
+    });
+
     const final = plano.formato === 'feed' ? 'feed.mp4' : `${nome}.mp4`;
     const q = rascunho ? ['-preset', 'veryfast', '-crf', '23'] : ['-preset', 'slow', '-crf', '17', '-maxrate', '14M', '-bufsize', '28M'];
-    ff([...entradas, ...audioIn, '-filter_complex', fc.join(';'),
+    ff([...entradas, ...audioIn, ...imagensIn, '-filter_complex', fc.join(';'),
       '-map', '[vt]', '-map', '[af]', '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.1', ...q,
       '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-r', '30', '-g', '60', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', '-t', num(total), final,
@@ -342,7 +360,7 @@ function editar(planoArquivo, { rascunho = false } = {}) {
     const capa = plano.capa ?? {};
     const tCapa = Math.min(total - 0.05, capa.tempo ?? Math.min(1.2, total / 2));
     const textoCapa = capa.texto ?? plano.textos?.find((t) => (t.estilo ?? 'titulo') === 'titulo')?.texto;
-    fs.writeFileSync(path.join(tmp, 'capa.ass'), gerarAss(textoCapa ? [{ texto: textoCapa, estilo: 'capa', inicio: 0, fim: 10, posicao: capa.posicao ?? 'centro', animacao: 'nenhuma' }] : [], marca, { largura: W, altura: H }));
+    fs.writeFileSync(path.join(tmp, 'capa.ass'), gerarAss(textoCapa ? [{ texto: textoCapa, estilo: 'capa', inicio: 0, fim: 10, posicao: capa.posicao ?? 'centro', animacao: 'nenhuma' }] : [], marcaP, { largura: W, altura: H }));
     ff(['-ss', num(tCapa), '-i', 'limpo.mp4', '-vf', 'ass=capa.ass:fontsdir=fontes', '-frames:v', '1', '-q:v', '2', 'capa.jpg'], { cwd: tmp });
     if (H > 1440) ff(['-i', 'capa.jpg', '-vf', `crop=1080:1440:0:${(H - 1440) / 2}`, '-q:v', '3', 'capa-grade.jpg'], { cwd: tmp });
     // Post de foto: também entrega a imagem parada (com os textos) para publicar como foto.

@@ -3,10 +3,13 @@
 // GET  ?acao=pedido&id=    → um pedido (para acompanhar)
 // GET  ?acao=ideia&id=     → ideias salvas
 // GET  ?acao=miniatura&id= → imagem pequena de um vídeo (enviada pelo PC)
+// GET  ?acao=arquivo&caminho=previas/...|videos/...[&baixar=nome.mp4] → link temporário para ver/baixar
+// POST {acao:'enviar-url', nome} → link para mandar uma foto do celular (comercial)
 // POST {tipo, dados}       → novo pedido para o PC executar
-import { db, lerCorpo, responder } from './_db.js';
+import { randomUUID } from 'node:crypto';
+import { db, lerCorpo, responder, caminhoValido, urlEnvio, urlLeitura } from './_db.js';
 
-const TIPOS = ['ideias', 'ajustar', 'gerar', 'legendar', 'transcrever', 'transcricao', 'navegar', 'config', 'salvar-entrega'];
+const TIPOS = ['ideias', 'ajustar', 'gerar', 'legendar', 'transcrever', 'transcricao', 'navegar', 'config', 'salvar-entrega', 'comercial', 'previa', 'baixar'];
 const uuid = (s) => /^[0-9a-f-]{36}$/.test(String(s || ''));
 
 export default async function handler(req, res) {
@@ -35,6 +38,12 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
       return res.end(Buffer.from(m.dados.jpg, 'base64'));
     }
+    if (req.method === 'GET' && acao === 'arquivo') {
+      const caminho = url.searchParams.get('caminho');
+      if (!caminhoValido(caminho, ['previas', 'videos'])) return responder(res, 400, { erro: 'Arquivo inválido.' });
+      const baixar = String(url.searchParams.get('baixar') || '').replace(/[^\w\-. ()]/g, '').slice(0, 80) || undefined;
+      return responder(res, 200, { url: await urlLeitura(caminho, { baixar }) });
+    }
     if (req.method === 'GET' && acao === 'ideia') {
       const id = String(url.searchParams.get('id') || '').replace(/[^\w-]/g, '');
       const [i] = await db(`brendo_ideias?id=eq.${encodeURIComponent(id)}&select=*`);
@@ -42,6 +51,12 @@ export default async function handler(req, res) {
     }
     if (req.method === 'POST') {
       const b = await lerCorpo(req);
+      if (b.acao === 'enviar-url') {
+        const nome = String(b.nome || 'foto.jpg').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\-. ()]/g, '_').slice(-60);
+        if (!/\.(jpe?g|png|webp)$/i.test(nome)) return responder(res, 400, { erro: 'Mande foto em JPG, PNG ou WEBP.' });
+        const caminho = `envios/${randomUUID().slice(0, 8)}-${nome}`;
+        return responder(res, 200, { caminho, url: await urlEnvio(caminho) });
+      }
       if (!TIPOS.includes(b.tipo)) return responder(res, 400, { erro: 'Tipo de pedido inválido.' });
       const [p] = await db('brendo_pedidos', { metodo: 'POST', corpo: { tipo: b.tipo, dados: b.dados ?? {} }, prefer: 'return=representation' });
       return responder(res, 200, { id: p.id });
