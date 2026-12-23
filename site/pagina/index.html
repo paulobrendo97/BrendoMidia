@@ -131,6 +131,43 @@
         </div>
       </div>
 
+      <div class="bloco bloco-comfy">
+        <div class="bloco-topo">
+          <h2><span class="num">+</span>Gerar com IA local (ComfyUI)</h2>
+          <p class="comfy-estado" id="comfy-estado" aria-live="polite">Conferindo o ComfyUI…</p>
+        </div>
+        <p class="dica">Cria foto ou vídeo do zero no seu PC, grátis. O arquivo gerado entra na lista de vídeos (ou nas fotos do comercial) para usar normalmente.</p>
+        <label class="rotulo" for="comfy-prompt">O que gerar</label>
+        <textarea id="comfy-prompt" rows="2" placeholder="Ex.: foto vertical de academia escura, pessoa fazendo agachamento, luz dramática, sem texto"></textarea>
+        <div class="det-grade comfy-grade">
+          <div>
+            <span class="rotulo">Tipo</span>
+            <div class="seg seg-comfy-tipo" role="radiogroup" aria-label="Tipo de geração">
+              <button class="ativo" data-v="foto" role="radio" aria-checked="true">Foto 9:16</button>
+              <button data-v="video" role="radio" aria-checked="false">Vídeo 9:16</button>
+            </div>
+          </div>
+          <div>
+            <span class="rotulo">Usar em</span>
+            <div class="seg seg-comfy-destino" role="radiogroup" aria-label="Destino da geração">
+              <button class="ativo" data-v="editaveis" role="radio" aria-checked="true">Vídeo (Reel)</button>
+              <button data-v="comerciais" role="radio" aria-checked="false">Comercial</button>
+            </div>
+          </div>
+          <div id="comfy-duracao-caixa" hidden>
+            <label class="rotulo" for="comfy-duracao">Duração <output id="comfy-duracao-v">5 s</output></label>
+            <input type="range" id="comfy-duracao" min="2" max="10" value="5">
+          </div>
+          <div>
+            <label class="rotulo" for="comfy-negativo">Evitar (opcional)</label>
+            <input type="text" id="comfy-negativo" placeholder="borrado, deformado, texto">
+          </div>
+        </div>
+        <button class="btn btn-primario btn-g" id="comfy-gerar"><svg><use href="#i-sparkles"/></svg>Gerar no meu PC</button>
+        <div class="progresso" id="prog-comfy" hidden></div>
+        <div id="comfy-resultado"></div>
+      </div>
+
       <div class="bloco bloco-ideias" id="bloco-ideias" hidden>
         <div class="bloco-topo">
           <h2><span class="num">3</span>Ideias e opiniões</h2>

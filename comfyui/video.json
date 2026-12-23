@@ -1,0 +1,157 @@
+{
+  "1": {
+    "_meta": {
+      "title": "Modelo de vídeo Wan (troque pelo seu)"
+    },
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "wan2.1_t2v_1.3B_bf16.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "10": {
+    "_meta": {
+      "title": "Montar vídeo"
+    },
+    "class_type": "CreateVideo",
+    "inputs": {
+      "fps": 16,
+      "images": [
+        "9",
+        0
+      ]
+    }
+  },
+  "11": {
+    "_meta": {
+      "title": "Salvar vídeo"
+    },
+    "class_type": "SaveVideo",
+    "inputs": {
+      "codec": "h264",
+      "filename_prefix": "brendo-video",
+      "format": "mp4",
+      "video": [
+        "10",
+        0
+      ]
+    }
+  },
+  "2": {
+    "_meta": {
+      "title": "Modelo de texto do Wan (UMT5)"
+    },
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "device": "default",
+      "type": "wan"
+    }
+  },
+  "3": {
+    "_meta": {
+      "title": "VAE do Wan"
+    },
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "wan_2.1_vae.safetensors"
+    }
+  },
+  "4": {
+    "_meta": {
+      "title": "Prompt positivo"
+    },
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "vídeo vertical de academia, câmera lenta, pessoa fazendo agachamento"
+    }
+  },
+  "5": {
+    "_meta": {
+      "title": "Prompt negativo"
+    },
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "borrado, deformado, texto, marca d'água, baixa qualidade, quadro parado"
+    }
+  },
+  "6": {
+    "_meta": {
+      "title": "Tamanho 9:16 e duração (quadros)"
+    },
+    "class_type": "EmptyHunyuanLatentVideo",
+    "inputs": {
+      "batch_size": 1,
+      "height": 832,
+      "length": 81,
+      "width": 480
+    }
+  },
+  "7": {
+    "_meta": {
+      "title": "Shift do Wan"
+    },
+    "class_type": "ModelSamplingSD3",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "shift": 8
+    }
+  },
+  "8": {
+    "_meta": {
+      "title": "Amostrador"
+    },
+    "class_type": "KSampler",
+    "inputs": {
+      "cfg": 6,
+      "denoise": 1,
+      "latent_image": [
+        "6",
+        0
+      ],
+      "model": [
+        "7",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "sampler_name": "uni_pc",
+      "scheduler": "simple",
+      "seed": 0,
+      "steps": 20
+    }
+  },
+  "9": {
+    "_meta": {
+      "title": "Decodificar quadros"
+    },
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "8",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  }
+}

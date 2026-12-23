@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { db, lerCorpo, responder, caminhoValido, urlEnvio, urlLeitura } from './_db.js';
 
-const TIPOS = ['ideias', 'ajustar', 'gerar', 'legendar', 'transcrever', 'transcricao', 'navegar', 'config', 'salvar-entrega', 'comercial', 'previa', 'baixar'];
+const TIPOS = ['ideias', 'ajustar', 'gerar', 'legendar', 'transcrever', 'transcricao', 'navegar', 'config', 'salvar-entrega', 'comercial', 'previa', 'baixar', 'comfyui'];
 const uuid = (s) => /^[0-9a-f-]{36}$/.test(String(s || ''));
 
 export default async function handler(req, res) {

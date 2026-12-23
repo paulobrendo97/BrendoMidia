@@ -10,6 +10,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import os from 'node:os';
 import { RAIZ, ENTRADA, SAIDA, ANALISES, FONTES, FFMPEG, sondar, hashArquivo, tipoDe, listarArquivos, num } from '../lib/midia.mjs';
 import { pedirIdeias, ajustarIdeia, validarIdeia, acharClaude, pedirComercial } from './ia.mjs';
+import { statusComfy, gerarComfy } from '../lib/comfyui.mjs';
 import { iniciarPonte } from './ponte.mjs';
 
 const PORTA = Number(process.env.PORTA || 4545);
@@ -353,6 +354,44 @@ function listarEntregas() {
   return out.sort((a, b) => b.data.localeCompare(a.data));
 }
 
+// ---------- gerar foto/vídeo com IA local (ComfyUI) ----------
+// Último estado conhecido, para o retrato do site online não precisar esperar a consulta.
+let comfyCache = null;
+async function estadoComfy() {
+  comfyCache = await statusComfy();
+  return comfyCache;
+}
+const inteiroEntre = (v, min, max, padrao) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : padrao;
+};
+function validarGeracao(b) {
+  const tipo = b.tipo === 'video' ? 'video' : b.tipo === 'foto' ? 'foto' : null;
+  if (!tipo) throw new Erro(400, 'Escolha gerar foto ou vídeo.');
+  const prompt = String(b.prompt || '').trim();
+  if (prompt.length < 3) throw new Erro(400, 'Descreva o que quer gerar.');
+  if (prompt.length > 1000) throw new Erro(400, 'Descrição longa demais (máximo 1000 caracteres).');
+  const destino = b.destino === 'comerciais' ? 'comerciais' : 'editaveis';
+  // Tamanhos múltiplos de 8 (exigência dos modelos), com teto de pixels para não travar a GPU.
+  const mult8 = (v) => Math.round(v / 8) * 8;
+  let largura = mult8(inteiroEntre(b.largura, 256, 1536, tipo === 'foto' ? 768 : 480));
+  let altura = mult8(inteiroEntre(b.altura, 256, 1536, tipo === 'foto' ? 1344 : 832));
+  const tetoPixels = tipo === 'foto' ? 1600 * 1600 : 1280 * 1280;
+  while (largura * altura > tetoPixels) { largura = mult8(largura * 0.9); altura = mult8(altura * 0.9); }
+  const duracao = tipo === 'video' ? Math.min(10, Math.max(2, Number(b.duracao) || 5)) : null;
+  const seed = Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : undefined;
+  return { tipo, prompt, negativo: String(b.negativo || '').slice(0, 500), destino, largura, altura, duracao, seed };
+}
+async function gerarComIA(b, etapa) {
+  const p = validarGeracao(b);
+  const pastaDestino = p.destino === 'comerciais' ? COMERCIAIS : ENTRADA;
+  const r = await gerarComfy({ ...p, pastaDestino, etapa });
+  const arquivo = rel(r.arquivo);
+  let info = null;
+  try { info = infoMidia(r.arquivo); } catch { /* foto/vídeo gerado continua válido mesmo sem sondagem */ }
+  return { arquivo, nome: r.nome, tipo: p.tipo, destino: p.destino, largura: p.largura, altura: p.altura, duracao: info?.duracao ?? p.duracao, seed: r.seed };
+}
+
 // ---------- HTTP ----------
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.m4v': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.ttf': 'font/ttf', '.srt': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
 
@@ -520,6 +559,12 @@ const rotas = {
     });
   },
   'POST /api/legendar': async (_, b) => novaTarefa('gerar', (etapa) => gerar(planoLegendar(b), etapa)),
+  // IA local (ComfyUI): status nunca quebra a página; gerar vira tarefa acompanhável.
+  'GET /api/comfyui': () => estadoComfy(),
+  'POST /api/comfyui/gerar': async (_, b) => {
+    validarGeracao(b); // valida já, para o erro voltar na hora (não dentro da tarefa)
+    return novaTarefa('comfyui', (etapa) => gerarComIA(b, etapa));
+  },
   'POST /api/abrir-capcut': () => {
     if (!fs.existsSync(CAPCUT)) throw new Erro(404, 'CapCut não está instalado neste PC.');
     spawn(CAPCUT, [], { detached: true, stdio: 'ignore' }).unref();
@@ -577,7 +622,7 @@ servidor.listen(PORTA, '127.0.0.1', () => {
 
 // ---------- pedidos que chegam do site online (via site/ponte.mjs) ----------
 let ponte = null;
-const ROTA_DO_PEDIDO = { ideias: 'POST /api/ideias', ajustar: 'POST /api/ajustar', gerar: 'POST /api/gerar', legendar: 'POST /api/legendar', transcrever: 'POST /api/transcrever', comercial: 'POST /api/comercial' };
+const ROTA_DO_PEDIDO = { ideias: 'POST /api/ideias', ajustar: 'POST /api/ajustar', gerar: 'POST /api/gerar', legendar: 'POST /api/legendar', transcrever: 'POST /api/transcrever', comercial: 'POST /api/comercial', comfyui: 'POST /api/comfyui/gerar' };
 async function executarPedido(tipo, dados) {
   if (tipo === 'transcricao') return { resultado: salvarTranscricao(dados.arquivo, dados.trechos || []) };
   const rapidos = { navegar: 'POST /api/navegar', config: 'POST /api/config', 'salvar-entrega': 'POST /api/salvar-entrega' };
@@ -680,7 +725,8 @@ function retrato() {
   const previas = lerIndicePrevias();
   const entregas = listarEntregas().map(({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, mini, video }) =>
     ({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, mini, capa: null, previaOnline: previas[chavePrevia(video)] ?? null }));
-  return { config: configPublica(), ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), midias, entregas, transcricoes, enviado: new Date().toISOString() };
+  estadoComfy().catch(() => {}); // atualiza em segundo plano para o próximo retrato
+  return { config: configPublica(), ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), comfyui: comfyCache, midias, entregas, transcricoes, enviado: new Date().toISOString() };
 }
 // Miniatura pequena (240 px) para o site online reconhecer o vídeo: uma imagem parada, nunca o vídeo.
 function miniaturaOnline(id) {

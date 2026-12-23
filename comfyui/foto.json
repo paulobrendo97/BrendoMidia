@@ -1,0 +1,107 @@
+{
+  "1": {
+    "_meta": {
+      "title": "Modelo de imagem (troque pelo seu checkpoint SDXL)"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "MODELO_IMAGEM.safetensors"
+    }
+  },
+  "2": {
+    "_meta": {
+      "title": "Prompt positivo"
+    },
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "1",
+        1
+      ],
+      "text": "foto vertical de academia, luz dramática, pessoa treinando"
+    }
+  },
+  "3": {
+    "_meta": {
+      "title": "Prompt negativo"
+    },
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "1",
+        1
+      ],
+      "text": "borrado, deformado, texto, marca d'água, baixa qualidade"
+    }
+  },
+  "4": {
+    "_meta": {
+      "title": "Tamanho 9:16"
+    },
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "batch_size": 1,
+      "height": 1344,
+      "width": 768
+    }
+  },
+  "5": {
+    "_meta": {
+      "title": "Amostrador"
+    },
+    "class_type": "KSampler",
+    "inputs": {
+      "cfg": 7,
+      "denoise": 1,
+      "latent_image": [
+        "4",
+        0
+      ],
+      "model": [
+        "1",
+        0
+      ],
+      "negative": [
+        "3",
+        0
+      ],
+      "positive": [
+        "2",
+        0
+      ],
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "seed": 0,
+      "steps": 25
+    }
+  },
+  "6": {
+    "_meta": {
+      "title": "Decodificar"
+    },
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "5",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    }
+  },
+  "7": {
+    "_meta": {
+      "title": "Salvar foto"
+    },
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "brendo-foto",
+      "images": [
+        "6",
+        0
+      ]
+    }
+  }
+}

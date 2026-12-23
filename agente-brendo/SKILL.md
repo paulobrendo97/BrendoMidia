@@ -116,6 +116,9 @@ Estilos de texto: `titulo` (Anton, grande, caixa alta), `rotulo` (pequeno, espa�
 - `"imagens": [{"arquivo": "comerciais/arquivos/logo.png", "posicao": "topo", "inicio": 0, "fim": 3, "largura": 0.36}]` — imagem por cima do vídeo (logo, selo), com fade. Posições: topo | topo-esquerda | topo-direita | centro | baixo | rodape. Vira faixa de imagem no CapCut.
 - `"cores": {"destaque": "#RRGGBB", "caixaCta": "#RRGGBB", "textoCta": "#RRGGBB"}` — troca as cores da marca só neste vídeo (comercial de outra empresa).
 
+## Gerar foto/vídeo com IA local (ComfyUI)
+O estúdio cria foto e vídeo do zero com o ComfyUI rodando no PC do Brendo (grátis, local, padrão http://127.0.0.1:8188): seção "Gerar com IA local" na aba Criar vídeo, ou `lib/comfyui.mjs` (`gerarComfy`/`statusComfy`). Workflows em `comfyui/` — foto com checkpoint SDXL (768×1344) e vídeo curto com Wan (480×832, ~5 s), só nós padrão. Modelos/URL configuráveis no campo `comfyui` do `%USERPROFILE%\.brendo-estudio.json` ou variáveis `COMFYUI_URL`/`COMFYUI_MODELO_*` (guia em `comfyui/README.md`). O gerado cai em `editaveis/` (Reel) ou `comerciais/arquivos/` (comercial) com nome `ia-<prompt>-<data>` e entra no fluxo normal. Prompt em inglês costuma render melhor; nunca use IA para mudar o corpo do Brendo. Se o ComfyUI estiver desligado ou sem o modelo, avise em português e siga com o material que já existe.
+
 ## Comercial com foto (aba Comercial do site)
 O Brendo manda fotos e/ou vídeos (enviados agora, pelo PC ou celular, ou escolhidos entre os vídeos do PC) de um produto/pessoa/loja, a logo (opcional) e a descrição do negócio (empresa, valores, horários, endereço, contato). A IA abre as fotos, escreve um comercial de 10–40 s (gancho → produto → ofertas → horários → endereço → logo + CTA) e o estúdio monta prévia + projeto no CapCut. Nunca inventar preço, horário, endereço ou contato que ele não deu. Fotos ficam em `comerciais/arquivos/` (fora do Git).
 

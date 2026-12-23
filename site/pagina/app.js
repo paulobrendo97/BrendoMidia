@@ -59,7 +59,7 @@ async function lerEstadoNuvem(forcar = false) {
 const PEDIDOS = {
   '/api/ideias': 'ideias', '/api/ajustar': 'ajustar', '/api/gerar': 'gerar', '/api/legendar': 'legendar', '/api/transcrever': 'transcrever', '/api/transcricao': 'transcricao',
   '/api/navegar': 'navegar', '/api/config': 'config', '/api/salvar-entrega': 'salvar-entrega',
-  '/api/comercial': 'comercial', '/api/baixar': 'baixar', '/api/previa': 'previa',
+  '/api/comercial': 'comercial', '/api/baixar': 'baixar', '/api/previa': 'previa', '/api/comfyui/gerar': 'comfyui',
 };
 // Pedidos rápidos: a página espera a resposta do PC na hora (precisa do PC ligado).
 const RAPIDOS = ['navegar', 'config', 'salvar-entrega', 'baixar', 'previa'];
@@ -99,6 +99,7 @@ async function apiNuvem(caminho, corpo) {
   if (rota === '/api/entregas') return pc.entregas || [];
   if (rota === '/api/transcricao') return pc.transcricoes?.[q.get('arquivo')] ?? null;
   if (rota === '/api/ideias-salvas') return e.ideias || [];
+  if (rota === '/api/comfyui') return pc.comfyui || { online: false, erro: 'O estúdio do PC ainda não informou o estado do ComfyUI.' };
   throw new Error('Isso só funciona no estúdio do PC.');
 }
 const api = REMOTO ? apiNuvem : apiDireta;
@@ -991,11 +992,59 @@ $('#criar-comercial').addEventListener('click', async () => {
 });
 desenharFotosComercial();
 
+// ---------- gerar com IA local (ComfyUI) ----------
+async function carregarComfy() {
+  const el = $('#comfy-estado');
+  try {
+    const s = await api('/api/comfyui');
+    if (s.online) {
+      const modelos = [...(s.modelos?.checkpoints || []), ...(s.modelos?.unets || [])];
+      el.className = 'comfy-estado online';
+      el.textContent = `ComfyUI ligado${s.gpu ? ` · ${s.gpu}` : ''}${modelos.length ? ` · ${modelos.length} modelo(s) de foto/vídeo` : ' · nenhum modelo encontrado ainda'}`;
+    } else {
+      el.className = 'comfy-estado offline';
+      el.textContent = 'ComfyUI desligado — abra o ComfyUI no PC para gerar (o resto do estúdio funciona sem ele).';
+    }
+  } catch {
+    el.className = 'comfy-estado offline';
+    el.textContent = 'Não consegui conferir o ComfyUI agora.';
+  }
+}
+$('.seg-comfy-tipo').addEventListener('change', () => { $('#comfy-duracao-caixa').hidden = valorSeg('.seg-comfy-tipo') !== 'video'; });
+$('#comfy-duracao').addEventListener('input', (e) => { $('#comfy-duracao-v').textContent = `${e.target.value} s`; });
+$('#comfy-gerar').addEventListener('click', async () => {
+  const prompt = $('#comfy-prompt').value.trim();
+  if (prompt.length < 3) return aviso('Descreva o que quer gerar', true);
+  const tipo = valorSeg('.seg-comfy-tipo');
+  const destino = valorSeg('.seg-comfy-destino');
+  const botao = $('#comfy-gerar');
+  botao.disabled = true;
+  $('#comfy-resultado').innerHTML = '';
+  try {
+    const { id } = await api('/api/comfyui/gerar', {
+      tipo, destino, prompt, negativo: $('#comfy-negativo').value.trim(),
+      duracao: tipo === 'video' ? +$('#comfy-duracao').value : undefined,
+    });
+    const r = await acompanhar(id, $('#prog-comfy'));
+    const previa = REMOTO ? '' : (r.tipo === 'video'
+      ? `<video src="${urlArq(r.arquivo)}" controls playsinline muted></video>`
+      : `<img src="${urlArq(r.arquivo)}" alt="">`);
+    $('#comfy-resultado').innerHTML = `<div class="comfy-feito">${previa}<p><b>${r.tipo === 'video' ? 'Vídeo' : 'Foto'} gerado:</b> ${esc(r.nome)}<br>${destino === 'comerciais' ? 'Já entrou nas fotos do comercial (aba Comercial).' : 'Já está na lista de vídeos acima, pronto para escolher.'}</p></div>`;
+    if (destino === 'comerciais' && comercial.fotos.length < 6) {
+      comercial.fotos.push({ arquivo: r.arquivo, nome: r.nome, tipo: r.tipo, duracao: r.duracao, url: REMOTO ? null : (r.tipo === 'video' ? urlMini(r.arquivo, 1) : urlArq(r.arquivo)) });
+      desenharFotosComercial();
+    }
+    await carregarMidias(destino === 'editaveis' ? [r.arquivo] : []);
+    aviso(r.tipo === 'video' ? 'Vídeo gerado' : 'Foto gerada');
+  } catch (e) { aviso(e.message, true); carregarComfy(); } finally { botao.disabled = false; }
+});
+
 // ---------- início ----------
 carregarEstado();
+carregarComfy();
 carregarMidias().catch((e) => aviso(e.message, true));
 if (REMOTO) {
   // Online: atualiza o "PC ligado" e a lista de vídeos de tempos em tempos.
-  setInterval(() => { carregarEstado(); carregarMidias().catch(() => {}); }, 20000);
+  setInterval(() => { carregarEstado(); carregarComfy(); carregarMidias().catch(() => {}); }, 20000);
 }
 carregarIdeiasAntigas();

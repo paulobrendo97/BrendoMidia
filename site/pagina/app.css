@@ -433,3 +433,17 @@ a.btn { text-decoration: none; }
 .escolher-pc .midia { cursor: pointer; font: inherit; color: inherit; }
 .escolher-pc .midia .marcar svg { width: 14px; height: 14px; color: #0b0b0b; stroke-width: 3; }
 @media (max-width: 640px) { .escolher-pc { width: calc(100vw - 72px); } .escolher-pc .midias { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }
+
+/* ---------- gerar com IA local (ComfyUI) ---------- */
+.bloco-comfy { margin-top: 20px; }
+.comfy-estado { margin: 0; font-size: 14px; color: var(--texto-2); display: inline-flex; align-items: center; gap: 7px; }
+.comfy-estado::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--texto-3); flex: none; }
+.comfy-estado.online { color: var(--lima); }
+.comfy-estado.online::before { background: var(--lima); box-shadow: 0 0 8px var(--lima); }
+.comfy-estado.offline { color: var(--ambar); }
+.comfy-estado.offline::before { background: var(--ambar); }
+.comfy-grade { align-items: start; }
+.comfy-feito { display: flex; gap: 14px; align-items: center; margin-top: 14px; background: var(--fundo-2); border: 1px solid var(--borda-2); border-radius: var(--raio-p); padding: 12px; flex-wrap: wrap; }
+.comfy-feito img, .comfy-feito video { width: 72px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
+.comfy-feito p { margin: 0; color: var(--texto-2); font-size: 14px; min-width: 200px; flex: 1; }
+.comfy-feito b { color: var(--texto); }

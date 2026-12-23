@@ -4,6 +4,9 @@ publicacoes/
 .analise/
 referencias/
 comerciais/
+# Saídas geradas pela IA local (os workflows em comfyui/ ficam versionados)
+comfyui/output/
+comfyui/temp/
 musicas/*
 !musicas/LEIA.md
 planos/auto-*.json

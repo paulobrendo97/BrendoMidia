@@ -5,6 +5,7 @@ Estúdio que transforma gravações de academia em Reels prontos para o Instagra
 - **Site local** (`Abrir estúdio.cmd` → http://127.0.0.1:4545): escolhe os vídeos do PC, você descreve o vídeo e a música, a IA assiste aos vídeos e dá 3 ideias com nota, prós e riscos, roteiro, música e legenda do post. "Montar no CapCut" gera uma prévia e o projeto já montado no CapCut (cortes, textos, efeitos, legendas e música).
 - **Legendas**: transcreve a fala de um vídeo ou áudio no próprio PC (faster-whisper), permite corrigir o texto, baixar o `.srt` e montar o vídeo com legenda no estilo Reels (a palavra falada acende).
 - **Pastas do PC**: "Buscar pasta no PC" mostra os vídeos de qualquer pasta (sem copiar nada) e "Salvar o vídeo pronto em" manda uma cópia de cada vídeo pronto para a pasta que você escolher.
+- **Gerar com IA local (ComfyUI)**: cria foto ou vídeo do zero no próprio PC, grátis, com o [ComfyUI](https://www.comfy.org/download) rodando local (padrão http://127.0.0.1:8188). O arquivo gerado cai em `editaveis/` ou `comerciais/arquivos/` e entra no fluxo normal. Instalação, modelos (SDXL para foto, Wan para vídeo) e configuração: veja [comfyui/README.md](comfyui/README.md). Com o ComfyUI desligado, o resto do estúdio funciona igual.
 - **Comercial com foto ou vídeo**: mande fotos ou vídeos de um produto, pessoa ou loja (ou escolha entre os vídeos do PC), a logo e a descrição do negócio (valores, horários, endereço, contato). A IA olha as fotos e monta um comercial com textos, logo, cores da marca e música; nunca inventa preço, horário ou endereço.
 - **Site online** (Vercel, com senha): mesma tela, com uma miniatura pequena de cada vídeo para reconhecer e uma prévia pequena de cada vídeo montado para ver antes de baixar. "Baixar vídeo" faz o PC mandar o vídeo completo (armazenamento privado, apagado em 2 dias). Os pedidos ficam num banco e o PC executa quando o estúdio está aberto. **Os vídeos originais nunca saem do PC** (para não mandar nem as miniaturas, ponha `"miniaturas": false` no `.brendo-estudio.json`).
 
@@ -26,6 +27,7 @@ site/ponte.mjs ◄──► Vercel /api/ponte ◄──► banco ◄──► /a
 | `ferramentas/compor.mjs` | compõe trilhas originais sem direitos (phonk, trap, dark, edm) |
 | `site/` | site local, ponte com o online e o código da Vercel (`site/vercel/`) |
 | `agente-brendo/SKILL.md` | instruções do agente: direção criativa, formato do plano, regras |
+| `lib/comfyui.mjs` + `comfyui/` | geração local de foto/vídeo com ComfyUI: cliente da API local + workflows (foto SDXL, vídeo Wan) |
 
 ## Instalar num PC Windows
 
