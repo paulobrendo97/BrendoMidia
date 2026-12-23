@@ -27,3 +27,9 @@ Pasta de edição dos vídeos de treino do Brendo para o Instagram. Quando ele a
 | `ferramentas/` | FFmpeg portátil, fontes (OFL), `legado/Editar.ps1` (editor antigo) |
 
 Requisitos: Node 22+ (sem dependências npm). Tudo roda local.
+
+## Notas para agentes
+
+- **Runway removido** (dezembro de 2026, a pedido do Brendo): não reintroduzir. Geração de foto/vídeo é local, via ComfyUI. Planos antigos com campo `runway` continuam montando (campo limpo na validação; fotos usam zoom/foco).
+- **ComfyUI:** `comfyui/foto.json` usa o checkpoint placeholder `MODELO_IMAGEM.safetensors`; troque pelo modelo real via `modeloImagem` em `%USERPROFILE%\.brendo-estudio.json` ou variáveis `COMFYUI_*` (guia em `comfyui/README.md`).
+- **Antes de commitar** (não há testes automatizados): `node --check` em todos os `.mjs`/`.js` fora de `node_modules` e `python -m py_compile capcut.py transcrever.py`.
