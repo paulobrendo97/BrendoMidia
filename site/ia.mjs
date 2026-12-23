@@ -93,15 +93,6 @@ const REGRAS = `## Regras do plano (campo "plano" de cada ideia)
   planeje a duração dos clipes em batidas (60/bpm s) e ponha os cortes de impacto no início dos compassos "d".
 - "titulo" do plano: curto, minúsculo, com hífens (vira o nome do projeto no CapCut).`;
 
-// Runway ligado no pedido: a IA pode marcar cenas para a IA de vídeo melhorar antes da montagem no CapCut.
-const regrasRunway = (r) => `## Runway (IA de vídeo, paga) — LIGADO, limite de ${Number(r.maxCreditos) || 200} créditos por vídeo (1 crédito = US$ 0,01)
-Marque só as cenas em que o Runway muda o resultado (gancho, cena principal), com o campo "runway" no clipe:
-- {"tipo": "animar", "prompt": "<em inglês>", "duracao": 5, "modelo": "${r.modelo || 'gen4.5'}"} — foto (ou o quadro em "inicio" de um vídeo) vira vídeo de 2-10 s com movimento. gen4.5 ≈ 12 créditos/s, gen4_turbo ≈ 5/s.
-- {"tipo": "editar", "prompt": "<em inglês>"} — muda luz, clima ou cenário de um trecho de vídeo (fim - inicio até 10 s), mantendo o movimento (aleph2: 28 créditos/s, mínimo 56).
-- {"tipo": "melhorar"} — deixa nítido um trecho de vídeo do WhatsApp (upscale, ~10 créditos/s).
-Prompt em inglês e concreto: movimento de câmera + luz + o que se move; termine com "keep the person/product exactly the same, no text, no logos". Texto na tela é o estúdio que põe, nunca o Runway.
-Some o custo de todas as cenas marcadas e fique abaixo do limite. Diga no "porQueFunciona" o que o Runway acrescenta.`;
-
 const FORMATO = `{
   "nome": "nome curto e chamativo da ideia",
   "conceito": "1-2 frases do que é o vídeo",
@@ -151,7 +142,6 @@ ${musicaArquivo ? `- Ele mandou a música ${musicaArquivo.arquivo} (${musicaArqu
 ${pedido.extra ? `- Outros detalhes: ${pedido.extra}` : ''}
 
 ${REGRAS}
-${pedido.runway?.usar ? regrasRunway(pedido.runway) : '- Runway desligado: não use o campo "runway".'}
 
 ## Resposta
 Dê 3 ideias BEM diferentes entre si (ritmo, gancho, música). Responda APENAS com JSON válido, sem markdown e sem texto fora dele:
@@ -164,7 +154,7 @@ Dê 3 ideias BEM diferentes entre si (ritmo, gancho, música). Responda APENAS c
   return resp;
 }
 
-export async function ajustarIdeia({ ideia, pedido, qualidade, runway }, aoLog) {
+export async function ajustarIdeia({ ideia, pedido, qualidade }, aoLog) {
   const arquivos = [...new Set((ideia.plano?.clipes || []).map((c) => c.arquivo))];
   const prompt = `Você é o diretor criativo e editor dos Reels de academia do Brendo. O resultado vai virar um projeto no CapCut.
 Leia agente-brendo/SKILL.md e estilo.md. As análises das mídias ficam em .analise/<hash>/analise.json com a folha de contato ao lado
@@ -176,7 +166,6 @@ ${JSON.stringify(ideia, null, 1)}
 O Brendo pediu esta mudança: "${pedido.trim() || 'melhore o que achar fraco'}"
 
 ${REGRAS}
-${runway?.usar ? regrasRunway(runway) : '- Runway desligado: não use o campo "runway".'}
 - Se a ideia tem "imagens" (logo) ou "cores" no plano, mantenha (é um comercial).
 
 Refaça a ideia aplicando o pedido (mantenha o que ele não pediu para mudar). Atualize opinião, roteiro, legenda e plano.
@@ -188,7 +177,6 @@ ${FORMATO}`;
 // Comercial a partir de fotos (produto, pessoa, loja) e da descrição do negócio. Devolve UMA ideia completa.
 export async function pedirComercial({ fotos, logo, pedido }, aoLog) {
   const c = pedido.campos || {};
-  const r = pedido.runway || {};
   const prompt = `Você é diretor de criação de comerciais curtos para Instagram (Reels 9:16) de pequenos negócios brasileiros. O resultado vira uma prévia e um projeto no CapCut.
 
 Antes de responder:
@@ -226,9 +214,7 @@ ${logo ? `- Logo por cima do vídeo: "imagens": [{"arquivo": "${logo.arquivo}", 
 - Música: componha: "musica": {"compor": {"estilo": "edm|trap|phonk|dark", "bpm": <90-140>, "estrutura": "ibddqd", "semente": <1-99>}, "volume": 1} (estrutura só para edm).
 - Tempos dos textos e imagens são do vídeo FINAL (some as durações). Nada passa do fim.
 - "titulo": curto, minúsculo, com hífens (ex.: "comercial-rodasaroda").
-${r.usar ? `- Runway LIGADO (limite ${Number(r.maxCreditos) || 200} créditos): anime as fotos principais pondo no clipe "duracao": 5 e "runway": {"tipo": "animar", "prompt": "<em inglês>", "duracao": 5, "modelo": "${r.modelo || 'gen4.5'}"} (sem "zoom" nesses clipes). gen4.5 ≈ 12 créditos/s; gen4_turbo ≈ 5/s.
-  Prompt em inglês: movimento de câmera (slow dolly-in, orbit, push-in), luz (studio lighting, moving reflections) e o que se move; termine com "keep the product exactly the same, no text, no logos". Some o custo e fique abaixo do limite (ex.: 3 cenas de 5 s em gen4.5 = 180 créditos).
-  Trecho de vídeo (até 10 s): "runway": {"tipo": "melhorar"} deixa nítido um vídeo de celular/WhatsApp (~10 créditos/s); {"tipo": "editar", "prompt": "<em inglês>"} muda luz/clima/cenário mantendo o movimento (28 créditos/s, mínimo 56). Use só se valer a pena.` : '- Runway desligado: NÃO use o campo "runway"; dê movimento às fotos com zoom e foco.'}
+- Dê movimento às fotos com zoom e foco.
 
 ## Resposta
 Responda APENAS com JSON válido, sem markdown e sem texto fora dele:
@@ -256,7 +242,9 @@ export function validarIdeia(ideia, infoDe) {
   const p = ideia.plano;
   if (!p?.clipes?.length) throw new Error(`A ideia "${ideia.nome || '?'}" veio sem cortes.`);
   const avisos = [];
+  const CAMPOS_CLIPE = new Set(['arquivo', 'inicio', 'fim', 'duracao', 'zoom', 'foco', 'focoY', 'velocidade', 'suave', 'audio', 'look', 'estabilizar', 'entrada', 'pulso', 'enquadramento']);
   p.clipes = p.clipes.filter((c) => {
+    for (const k of Object.keys(c)) if (!CAMPOS_CLIPE.has(k)) delete c[k]; // campos antigos/desconhecidos não quebram o plano
     const info = infoDe(c.arquivo);
     if (!info) { avisos.push(`arquivo ${c.arquivo} não existe — corte removido`); return false; }
     if (info.tipo === 'foto') { c.duracao = Math.max(0.5, Number(c.duracao) || 2.5); return true; }

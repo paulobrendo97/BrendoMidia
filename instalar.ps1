@@ -1,4 +1,4 @@
-# Prepara o Estúdio do Brendo num PC Windows: dependências Node, FFmpeg portátil,
+# Prepara o Estúdio do Brendo num PC Windows: FFmpeg portátil,
 # VectCutAPI (gera projetos do CapCut) e transcrição local (faster-whisper).
 # Uso: powershell -ExecutionPolicy Bypass -File instalar.ps1
 # Precisa de: Node 22+, Git, Python 3.12 (com o "py" launcher) e, para editar, o CapCut instalado.
@@ -6,10 +6,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $fer = Join-Path $PSScriptRoot 'ferramentas'
 
-Write-Host '1/4 Dependências do Node...'
-npm install --no-audit --no-fund
-
-Write-Host '2/4 FFmpeg portátil...'
+Write-Host '1/3 FFmpeg portátil...'
 if (-not (Get-ChildItem $fer -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue)) {
   $zip = Join-Path $env:TEMP 'ffmpeg-essentials.zip'
   Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip
@@ -17,7 +14,7 @@ if (-not (Get-ChildItem $fer -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyCo
   Remove-Item $zip
 }
 
-Write-Host '3/4 VectCutAPI (projetos do CapCut)...'
+Write-Host '2/3 VectCutAPI (projetos do CapCut)...'
 $vc = Join-Path $fer 'VectCutAPI'
 if (-not (Test-Path $vc)) {
   git clone https://github.com/sun-guannan/VectCutAPI.git $vc
@@ -40,7 +37,7 @@ $config = @'
 '@
 [IO.File]::WriteAllText((Join-Path $vc 'config.json'), $config, (New-Object Text.UTF8Encoding $false))
 
-Write-Host '4/4 Python (VectCutAPI + transcrição)...'
+Write-Host '3/3 Python (VectCutAPI + transcrição)...'
 if (-not (Test-Path "$vc\venv\Scripts\python.exe")) { py -3.12 -m venv "$vc\venv" }
 & "$vc\venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r "$vc\requirements.txt" faster-whisper==1.2.1
 

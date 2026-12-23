@@ -11,7 +11,6 @@ import os from 'node:os';
 import { RAIZ, ENTRADA, SAIDA, ANALISES, FONTES, FFMPEG, sondar, hashArquivo, tipoDe, listarArquivos, num } from '../lib/midia.mjs';
 import { pedirIdeias, ajustarIdeia, validarIdeia, acharClaude, pedirComercial } from './ia.mjs';
 import { iniciarPonte } from './ponte.mjs';
-import { chaveRunway, saldo as saldoRunway, runwayClipe, custoClipe } from '../lib/runway.mjs';
 
 const PORTA = Number(process.env.PORTA || 4545);
 const PAGINA = path.join(RAIZ, 'site', 'pagina');
@@ -22,9 +21,9 @@ const PROJETOS_CAPCUT = path.join(process.env.LOCALAPPDATA || '', 'CapCut', 'Use
 const MINIATURAS = path.join(ANALISES, 'miniaturas');
 const IDEIAS = path.join(ANALISES, 'ideias');
 // Pastas que o navegador pode ler (tudo dentro de BrendoMidia).
-const LEITURA = ['editaveis', 'musicas', 'publicacoes', '.analise', 'referencias', 'comerciais', 'runway'];
-// Pastas de onde um plano pode tirar mídia (fotos do comercial e cenas geradas pelo Runway incluídas).
-const MIDIA_PLANO = ['editaveis', 'musicas', 'comerciais', 'runway'];
+const LEITURA = ['editaveis', 'musicas', 'publicacoes', '.analise', 'referencias', 'comerciais'];
+// Pastas de onde um plano pode tirar mídia (fotos do comercial incluídas).
+const MIDIA_PLANO = ['editaveis', 'musicas', 'comerciais'];
 const COMERCIAIS = path.join(RAIZ, 'comerciais', 'arquivos');
 
 const CONFIG = path.join(ANALISES, 'config.json');
@@ -270,7 +269,7 @@ function tempoSrt(s) {
 }
 
 // ---------- gerar: plano → música → prévia → projeto do CapCut ----------
-async function gerar(ideia, etapa, { runway } = {}) {
+async function gerar(ideia, etapa) {
   const plano = structuredClone(ideia.plano);
   plano.titulo = slug(plano.titulo || ideia.titulo || ideia.nome);
   for (const c of plano.clipes) c.arquivo = rel(dentro(c.arquivo, MIDIA_PLANO));
@@ -278,31 +277,9 @@ async function gerar(ideia, etapa, { runway } = {}) {
     try { return [{ ...im, arquivo: rel(dentro(im.arquivo, MIDIA_PLANO)) }]; } catch { return []; }
   });
 
-  // Runway: as cenas marcadas passam pela IA de vídeo antes da montagem (só com o Runway ligado no pedido).
-  let gastoRunway = null;
-  const marcadas = plano.clipes.filter((c) => c.runway?.tipo);
-  if (marcadas.length && runway?.usar) {
-    if (!chaveRunway()) throw new Error('O Runway está ligado no pedido, mas a chave dele não está configurada neste PC. Desligue o Runway ou configure a chave (veja o README).');
-    const limite = Math.max(10, Number(runway.maxCreditos) || 200);
-    const previsto = marcadas.reduce((s, c) => s + (custoClipe(c.runway, c) ?? 0), 0);
-    if (previsto > limite) throw new Error(`O Runway custaria cerca de ${previsto} créditos (US$ ${(previsto / 100).toFixed(2)}), acima do seu limite de ${limite}. Aumente o limite ou peça uma versão com menos cenas no Runway.`);
-    gastoRunway = { cenas: 0, creditos: 0, reaproveitadas: 0 };
-    for (const c of marcadas) {
-      const r = await runwayClipe(c, { maxCreditos: limite - gastoRunway.creditos, aoLog: etapa });
-      const durNova = sondar(path.resolve(RAIZ, r.arquivo)).duracao;
-      const durPlano = c.runway.tipo === 'animar' ? durNova : Math.min((c.fim ?? durNova) - (c.inicio ?? 0), durNova);
-      c.runwayFeito = { tipo: c.runway.tipo, de: c.arquivo, creditos: r.creditos };
-      c.arquivo = r.arquivo;
-      c.inicio = 0;
-      c.fim = +Math.min(durNova, durPlano).toFixed(3);
-      delete c.duracao;
-      delete c.runway;
-      gastoRunway.cenas++;
-      gastoRunway.creditos += r.creditos || 0;
-      if (r.deCache) gastoRunway.reaproveitadas++;
-    }
-  }
-  for (const c of plano.clipes) delete c.runway; // Runway desligado: a cena fica com o zoom normal
+  // Planos antigos podem trazer campos que o estúdio não usa mais: ficam só os campos conhecidos do clipe.
+  const CAMPOS_CLIPE = new Set(['arquivo', 'inicio', 'fim', 'duracao', 'zoom', 'foco', 'focoY', 'velocidade', 'suave', 'audio', 'look', 'estabilizar', 'entrada', 'pulso', 'enquadramento']);
+  for (const c of plano.clipes) for (const k of Object.keys(c)) if (!CAMPOS_CLIPE.has(k)) delete c[k];
 
   const total = plano.clipes.reduce((s, c) => s + (tipoDe(c.arquivo) === 'foto' ? (c.duracao ?? 2.5) : ((c.fim ?? 0) - (c.inicio ?? 0)) / (c.velocidade ?? 1)), 0);
 
@@ -337,22 +314,7 @@ async function gerar(ideia, etapa, { runway } = {}) {
   const cc = jsonDe(await rodar(PYTHON, ['capcut.py', r.entrega]));
   let salvoEm = null;
   try { salvoEm = salvarNaPasta(path.resolve(RAIZ, r.video), plano.titulo); } catch (e) { etapa(`não consegui salvar na sua pasta: ${e.message}`); }
-  return { ...r, salvoEm, runway: gastoRunway, imagens: plano.imagens.length, plano: rel(arqPlano), cortes: plano.clipes.length, textos: (plano.textos || []).length, musica: !!plano.musica?.arquivo, capcut: { nome: plano.titulo, pasta: cc.noCapCut, legendas: cc.legendas, aviso: cc.aviso }, legenda: plano.legenda, hashtags: plano.hashtags };
-}
-
-// Runway nas ideias: com ele ligado, anota quantas cenas e quantos créditos (estimativa) a ideia gasta;
-// com ele desligado, tira o Runway das cenas (elas ficam com o zoom normal).
-function custoRunway(ideia, runway) {
-  const cenas = (ideia.plano?.clipes || []).filter((c) => c.runway?.tipo);
-  if (!runway?.usar) { for (const c of cenas) delete c.runway; ideia.runway = null; return ideia; }
-  for (const c of cenas) {
-    if (c.runway.tipo !== 'animar') continue;
-    c.runway.duracao = Math.min(10, Math.max(2, Math.round(Number(c.runway.duracao ?? c.duracao) || 5)));
-    if (tipoDe(c.arquivo) === 'foto') c.duracao = c.runway.duracao;
-  }
-  const creditos = cenas.reduce((s, c) => s + (custoClipe(c.runway, c) ?? 0), 0);
-  ideia.runway = cenas.length ? { cenas: cenas.length, creditos } : null;
-  return ideia;
+  return { ...r, salvoEm, imagens: plano.imagens.length, plano: rel(arqPlano), cortes: plano.clipes.length, textos: (plano.textos || []).length, musica: !!plano.musica?.arquivo, capcut: { nome: plano.titulo, pasta: cc.noCapCut, legendas: cc.legendas, aviso: cc.aviso }, legenda: plano.legenda, hashtags: plano.hashtags };
 }
 
 // Legendar um vídeo só: o vídeo inteiro, com o som original e a legenda da fala.
@@ -451,7 +413,7 @@ function receberArquivo(req, pastaNome, nomeOriginal) {
 
 const rotas = {
   'GET /api/estado': () => ({
-    ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), runway: !!chaveRunway(),
+    ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON),
     pastaEditaveis: ENTRADA, pastaCapCut: PROJETOS_CAPCUT,
   }),
   'GET /api/midias': () => listarMidias(),
@@ -506,7 +468,7 @@ const rotas = {
       etapa(`a IA está vendo os vídeos e pensando nas ideias (${b.qualidade === 'caprichada' ? 'modo caprichado, ~2-4 min' : '~1-2 min'})`);
       const resposta = await pedirIdeias({ midias, pedido: b, musicaArquivo }, (l) => etapa(l));
       resposta.ideias = resposta.ideias.flatMap((ideia) => {
-        try { return [custoRunway(validarIdeia(ideia, infoSegura), b.runway)]; } catch (e) { etapa(`ideia descartada: ${e.message}`); return []; }
+        try { return [validarIdeia(ideia, infoSegura)]; } catch (e) { etapa(`ideia descartada: ${e.message}`); return []; }
       });
       if (!resposta.ideias.length) throw new Error('Nenhuma ideia veio com cortes válidos. Tente de novo.');
       const id = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 4)}`;
@@ -519,14 +481,14 @@ const rotas = {
     if (!b.ideia?.plano) throw new Erro(400, 'Ideia sem plano.');
     return novaTarefa('ajustar', async (etapa) => {
       etapa('a IA está refazendo a ideia com o seu pedido');
-      return custoRunway(validarIdeia(await ajustarIdeia({ ideia: b.ideia, pedido: String(b.pedido || ''), qualidade: b.qualidade, runway: b.runway }, (l) => etapa(l)), infoSegura), b.runway);
+      return validarIdeia(await ajustarIdeia({ ideia: b.ideia, pedido: String(b.pedido || ''), qualidade: b.qualidade }, (l) => etapa(l)), infoSegura);
     });
   },
   'POST /api/gerar': async (_, b) => {
     if (!b.ideia?.plano?.clipes?.length) throw new Erro(400, 'Ideia sem plano de edição.');
-    return novaTarefa('gerar', (etapa) => gerar(b.ideia, etapa, { runway: b.runway }));
+    return novaTarefa('gerar', (etapa) => gerar(b.ideia, etapa));
   },
-  // Comercial a partir de fotos (produto, pessoa, loja) + descrição: a IA monta o roteiro, o Runway anima as fotos (opcional).
+  // Comercial a partir de fotos (produto, pessoa, loja) + descrição: a IA monta o roteiro e as fotos ganham movimento com zoom e foco.
   'POST /api/comercial': async (_, b) => {
     // "fotos" traz fotos e vídeos (enviados agora ou escolhidos entre os vídeos do PC).
     const lista = [...(b.fotos || []), ...(b.midias || [])].filter(Boolean);
@@ -539,8 +501,6 @@ const rotas = {
     const logo = b.logo ? rel(dentro(b.logo, MIDIA_PLANO)) : null;
     if (logo && !fs.existsSync(path.resolve(RAIZ, logo))) throw new Erro(400, 'A logo não foi encontrada.');
     return novaTarefa('comercial', async (etapa) => {
-      const usarRunway = !!b.runway?.usar && !!chaveRunway();
-      if (b.runway?.usar && !usarRunway) etapa('Runway pedido, mas a chave não está configurada: as fotos vão ganhar movimento com zoom (sem IA)');
       const infos = [...fotos, ...(logo ? [logo] : [])].map((f) => ({ ...infoMidia(path.resolve(RAIZ, f)), arquivo: f }));
       // Vídeos: folha de contato (para a IA ver cada momento) e a fala, se tiver som.
       for (const m of infos.slice(0, fotos.length)) {
@@ -551,17 +511,13 @@ const rotas = {
         }
       }
       etapa(`a IA está olhando ${infos.some((m) => m.tipo === 'video') ? 'as fotos e os vídeos' : 'as fotos'} e escrevendo o comercial (~1-3 min)`);
-      const ideia = custoRunway(validarIdeia(await pedirComercial({ fotos: infos.slice(0, fotos.length), logo: logo ? infos.at(-1) : null, pedido: { ...b, runway: { ...b.runway, usar: usarRunway } } }, (l) => etapa(l)), infoSegura), { ...b.runway, usar: usarRunway });
+      const ideia = validarIdeia(await pedirComercial({ fotos: infos.slice(0, fotos.length), logo: logo ? infos.at(-1) : null, pedido: b }, (l) => etapa(l)), infoSegura);
       const id = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 4)}`;
       fs.mkdirSync(IDEIAS, { recursive: true });
       fs.writeFileSync(path.join(IDEIAS, `${id}.json`), JSON.stringify({ data: new Date().toISOString(), pedido: { ...b, descricao: `Comercial: ${b.descricao || b.campos?.empresa || ''}`.trim() }, resposta: { sobreOsVideos: ideia.conceito, ideias: [ideia] } }, null, 1));
-      const r = await gerar(ideia, etapa, { runway: { ...b.runway, usar: usarRunway } });
+      const r = await gerar(ideia, etapa);
       return { ...r, ideia, id };
     });
-  },
-  'GET /api/runway': async () => {
-    if (!chaveRunway()) return { configurado: false };
-    try { return { configurado: true, ...(await saldoRunway()) }; } catch (e) { return { configurado: true, erro: e.message }; }
   },
   'POST /api/legendar': async (_, b) => novaTarefa('gerar', (etapa) => gerar(planoLegendar(b), etapa)),
   'POST /api/abrir-capcut': () => {
@@ -724,7 +680,7 @@ function retrato() {
   const previas = lerIndicePrevias();
   const entregas = listarEntregas().map(({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, mini, video }) =>
     ({ nome, rascunho, duracao, legenda, hashtags, data, noCapCut, mini, capa: null, previaOnline: previas[chavePrevia(video)] ?? null }));
-  return { config: configPublica(), ia: !!acharClaude(), runway: !!chaveRunway(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), midias, entregas, transcricoes, enviado: new Date().toISOString() };
+  return { config: configPublica(), ia: !!acharClaude(), capcut: fs.existsSync(CAPCUT), transcricao: fs.existsSync(PYTHON), midias, entregas, transcricoes, enviado: new Date().toISOString() };
 }
 // Miniatura pequena (240 px) para o site online reconhecer o vídeo: uma imagem parada, nunca o vídeo.
 function miniaturaOnline(id) {

@@ -2,7 +2,7 @@
 
 Coloque aqui só faixas que podem ir dentro do arquivo:
 
-- geradas no Runway (`node runway.mjs musica ...` — salvam em `runway/`, copie para cá);
+- compostas no estúdio (`node ferramentas/compor.mjs ...` — salvam onde você mandar, copie para cá);
 - licença Creative Commons com atribuição (ex.: incompetech.com, Free Music Archive, Pixabay Music) — escreva o crédito no campo `musica.credito` do plano;
 - trilhas próprias.
 

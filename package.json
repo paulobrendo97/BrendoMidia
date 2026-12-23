@@ -9,8 +9,5 @@
   "scripts": {
     "listar": "node estudio.mjs listar",
     "auto": "node estudio.mjs auto"
-  },
-  "dependencies": {
-    "@runwayml/sdk": "^4.29.0"
   }
 }

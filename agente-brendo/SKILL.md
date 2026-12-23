@@ -5,7 +5,7 @@ description: Edita os vídeos e fotos de treino que o Brendo coloca em editaveis
 
 # Agente de vídeo do Brendo
 
-Objetivo: transformar gravação crua de academia em Reel que prende nos 2 primeiros segundos, é curto, bonito e sai pronto para postar. Tudo roda local com `node estudio.mjs` (FFmpeg em `ferramentas/`). Runway (IA) é opcional e pago — só com OK do Brendo.
+Objetivo: transformar gravação crua de academia em Reel que prende nos 2 primeiros segundos, é curto, bonito e sai pronto para postar. Tudo roda local com `node estudio.mjs` (FFmpeg em `ferramentas/`).
 
 Antes de editar, leia `estilo.md` (o que o Brendo já aprovou e recusou) e `marca.json` (cores, fontes, músicas por clima).
 
@@ -67,25 +67,9 @@ Use `dica` para lembrete de postagem (horário 18h–21h, fixar comentário com 
 ## Música
 
 - **Padrão:** `musicaSugerida` — o Brendo adiciona no Instagram (música do app ajuda a entrar em tendência). Escolha pelo clima (`marca.json → musicasPorClima`) e diga de onde começar (ex.: "começar no refrão").
-- **Arquivo local** em `musicas/` (só com licença livre — CC BY, trilha própria ou gerada no Runway): `"musica": { "arquivo": "musicas/x.mp3", "inicio": 12.5, "nome": "...", "credito": "..." }`. O estúdio detecta o BPM e **ajusta cada corte para cair na batida** (desligue com `"cortesNaBatida": false`), mixa e normaliza. `node estudio.mjs batidas musicas/x.mp3` mostra o BPM.
-- **Trilha original grátis, sem Runway:** `node ferramentas/compor.mjs --bpm 130 --duracao 20 --saida musicas/<nome>.wav [--estilo phonk|trap] [--semente N] [--tom N]` compõe um beat de academia (1 compasso de intro com cowbell, drop no 2º compasso = `60/bpm*4` s). No plano use `"bpm": 130, "fase": 0` para a grade exata (o detector erra em batida sincopada). Faça o 1º corte cair no drop e cada clipe durar 4 ou 6 batidas. Mude `--semente` para variar a melodia entre posts.
+- **Arquivo local** em `musicas/` (só com licença livre — CC BY ou trilha própria): `"musica": { "arquivo": "musicas/x.mp3", "inicio": 12.5, "nome": "...", "credito": "..." }`. O estúdio detecta o BPM e **ajusta cada corte para cair na batida** (desligue com `"cortesNaBatida": false`), mixa e normaliza. `node estudio.mjs batidas musicas/x.mp3` mostra o BPM.
+- **Trilha original grátis:** `node ferramentas/compor.mjs --bpm 130 --duracao 20 --saida musicas/<nome>.wav [--estilo phonk|trap] [--semente N] [--tom N]` compõe um beat de academia (1 compasso de intro com cowbell, drop no 2º compasso = `60/bpm*4` s). No plano use `"bpm": 130, "fase": 0` para a grade exata (o detector erra em batida sincopada). Faça o 1º corte cair no drop e cada clipe durar 4 ou 6 batidas. Mude `--semente` para variar a melodia entre posts.
 - Música com direitos autorais (pop, funk, rap famoso) **nunca** vai embutida no arquivo — só como sugestão.
-
-## Runway (IA) — usar com critério e sempre com OK do Brendo
-
-Chave fica na variável de ambiente `RUNWAYML_API_SECRET` do Windows (nunca em arquivo da pasta nem no chat). Todo comando sem `--sim` é **simulação gratuita**: mostra o custo. Mostre o custo ao Brendo, peça OK e só então repita com `--sim`. `--max-creditos N` (padrão 150 = US$ 1,50) cancela sozinho se o Runway estimar mais. Gasto registrado em `runway/registro.jsonl`; resultados em `runway/`, usáveis como clipes no plano.
-
-| Comando | Quando vale a pena |
-|---|---|
-| `node runway.mjs saldo` | ver créditos antes de propor |
-| `melhorar <video> --inicio a --fim b --resolucao 1k` | vídeo do WhatsApp chega comprimido (576×1024); melhore **só os trechos usados** de um Reel importante |
-| `musica --prompt "..." --duracao 20` | trilha original sem direitos, já no clima e BPM — ex.: `"aggressive gym phonk, heavy 808 bass, cowbell, 130 BPM"` (não cite artistas) |
-| `animar <video@segundo> --prompt "..." --duracao 5` | abertura cinematográfica de 2–5 s a partir de um quadro — ex.: `"slow dolly in, dramatic gym lighting, dust in light beams, subject stays still"` |
-| `editar <video> --inicio a --fim b --prompt "..."` | mudar luz/clima de um trecho curto (≤ 5 s) com aleph2 — ex.: `"cinematic low-key lighting, teal and orange"` |
-| `fluido <video> --fps 60` | câmera lenta lisa de uma rep |
-| `imagem --prompt "..."` | fundo para capa/story de frase |
-
-Prompts para o Runway em inglês funcionam melhor. Depois de usar, confira o resultado com os olhos antes de pôr no plano.
 
 ## Plano (JSON)
 
@@ -127,11 +111,10 @@ Estilos de texto: `titulo` (Anton, grande, caixa alta), `rotulo` (pequeno, espa�
 - Fala no vídeo: `ferramentas\VectCutAPI\venv\Scripts\python.exe transcrever.py editaveis/x.mp4` grava `.analise/<hash12>/transcricao.json` (tempo de cada palavra). Com `"legendas": {"fala": true}` no plano, o estúdio leva as palavras de cada corte para o tempo do vídeo final (considera velocidade), mostra em blocos de `maxPalavras` com a palavra falada em destaque e o `capcut.py` cria uma faixa de legenda editável no CapCut. Com fala, use `audioOriginal` 0,8–1 e música baixa (`volume` ≈ 0,3); não ponha outros textos em `baixo`.
 - No CapCut, `entrada` vira efeito: flash → White Flash, flash-zoom → White Flash + Mini Zoom, zoom → Mini Zoom, tremor → Shake, preto → Black Flash. O pulso na batida não existe no CapCut (só na prévia).
 
-## Campos extras do plano (comercial e Runway)
+## Campos extras do plano (comercial)
 - `"enquadramento"` também vale por clipe: `"preencher"` corta e enche a tela centrado em `foco`/`focoY` (use em foto deitada num Reel em pé); `"desfocado"` mostra a mídia inteira com fundo borrado. O CapCut recebe o mesmo enquadramento.
 - `"imagens": [{"arquivo": "comerciais/arquivos/logo.png", "posicao": "topo", "inicio": 0, "fim": 3, "largura": 0.36}]` — imagem por cima do vídeo (logo, selo), com fade. Posições: topo | topo-esquerda | topo-direita | centro | baixo | rodape. Vira faixa de imagem no CapCut.
 - `"cores": {"destaque": "#RRGGBB", "caixaCta": "#RRGGBB", "textoCta": "#RRGGBB"}` — troca as cores da marca só neste vídeo (comercial de outra empresa).
-- `"runway": {"tipo": "animar" | "editar" | "melhorar", "prompt": "<inglês>", "duracao": 5, "modelo": "gen4.5"}` no clipe — antes de montar, o estúdio manda a cena para o Runway (`lib/runway.mjs`): animar = foto/quadro vira vídeo com movimento; editar = muda luz/clima/cenário de um trecho de até 10 s (aleph2); melhorar = upscale de vídeo do WhatsApp. Só roda com o Runway ligado no pedido e dentro do limite de créditos; cena já gerada fica em `runway/cache/` e não paga de novo. Prompt concreto (câmera, luz, o que se move) terminando com "keep the person/product exactly the same, no text, no logos".
 
 ## Comercial com foto (aba Comercial do site)
 O Brendo manda fotos e/ou vídeos (enviados agora, pelo PC ou celular, ou escolhidos entre os vídeos do PC) de um produto/pessoa/loja, a logo (opcional) e a descrição do negócio (empresa, valores, horários, endereço, contato). A IA abre as fotos, escreve um comercial de 10–40 s (gancho → produto → ofertas → horários → endereço → logo + CTA) e o estúdio monta prévia + projeto no CapCut. Nunca inventar preço, horário, endereço ou contato que ele não deu. Fotos ficam em `comerciais/arquivos/` (fora do Git).
@@ -144,6 +127,6 @@ Quando ele comentar uma entrega (gostou, não gostou, pediu mudança), registre 
 
 - Nunca altere, mova ou apague nada em `editaveis/` — os originais são do Brendo.
 - Nunca publique no Instagram; o Brendo publica.
-- Mídia só sai do computador via Runway (com o Runway ligado por ele no pedido) ou pelo site online dele: miniaturas e prévias pequenas dos vídeos montados, e o vídeo pronto completo só quando ele aperta "Baixar" (armazenamento privado, apagado em 2 dias). Os originais nunca sobem.
+- Mídia só sai do computador pelo site online dele: miniaturas e prévias pequenas dos vídeos montados, e o vídeo pronto completo só quando ele aperta "Baixar" (armazenamento privado, apagado em 2 dias). Os originais nunca sobem.
 - Não diga que está pronto sem ter olhado `previa.jpg` e `capa.jpg` e sem `avisos` pendentes não explicados.
 - Formato desconhecido no `listar` (aviso "formato a verificar"): confira com `ffprobe` o que é antes de descartar.

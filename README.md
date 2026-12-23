@@ -6,7 +6,6 @@ Estúdio que transforma gravações de academia em Reels prontos para o Instagra
 - **Legendas**: transcreve a fala de um vídeo ou áudio no próprio PC (faster-whisper), permite corrigir o texto, baixar o `.srt` e montar o vídeo com legenda no estilo Reels (a palavra falada acende).
 - **Pastas do PC**: "Buscar pasta no PC" mostra os vídeos de qualquer pasta (sem copiar nada) e "Salvar o vídeo pronto em" manda uma cópia de cada vídeo pronto para a pasta que você escolher.
 - **Comercial com foto ou vídeo**: mande fotos ou vídeos de um produto, pessoa ou loja (ou escolha entre os vídeos do PC), a logo e a descrição do negócio (valores, horários, endereço, contato). A IA olha as fotos e monta um comercial com textos, logo, cores da marca e música; nunca inventa preço, horário ou endereço.
-- **Runway junto com o CapCut** (opcional, pago): com o Runway ligado, a IA escolhe as cenas que valem a pena (animar uma foto, mudar luz/clima, deixar nítido um vídeo do WhatsApp), o Runway gera essas cenas e o projeto do CapCut já recebe as cenas melhoradas. Há limite de créditos por vídeo e cena já gerada não paga de novo. Chave: `[Environment]::SetEnvironmentVariable('RUNWAYML_API_SECRET', '<chave>', 'User')` no PowerShell (nunca no Git).
 - **Site online** (Vercel, com senha): mesma tela, com uma miniatura pequena de cada vídeo para reconhecer e uma prévia pequena de cada vídeo montado para ver antes de baixar. "Baixar vídeo" faz o PC mandar o vídeo completo (armazenamento privado, apagado em 2 dias). Os pedidos ficam num banco e o PC executa quando o estúdio está aberto. **Os vídeos originais nunca saem do PC** (para não mandar nem as miniaturas, ponha `"miniaturas": false` no `.brendo-estudio.json`).
 
 ## Como funciona
@@ -25,7 +24,6 @@ site/ponte.mjs ◄──► Vercel /api/ponte ◄──► banco ◄──► /a
 | `capcut.py` | transforma uma entrega em projeto do CapCut (via [VectCutAPI](https://github.com/sun-guannan/VectCutAPI)) |
 | `transcrever.py` | transcrição local com faster-whisper (modelo `small`, baixado uma vez) |
 | `ferramentas/compor.mjs` | compõe trilhas originais sem direitos (phonk, trap, dark, edm) |
-| `runway.mjs` | IA do Runway (opcional e paga) |
 | `site/` | site local, ponte com o online e o código da Vercel (`site/vercel/`) |
 | `agente-brendo/SKILL.md` | instruções do agente: direção criativa, formato do plano, regras |
 
